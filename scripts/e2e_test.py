@@ -5,9 +5,11 @@ import sys
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+import os
+
 import httpx
 
-BASE = "http://localhost:8000/api"
+BASE = os.environ.get("MCQ_TEST_BASE", "http://localhost:8000") + "/api"
 client = httpx.Client(base_url=BASE, timeout=60)
 admin = client
 PAPER = "sample_data/12th_Accountancy_English_98_MCQs.docx"
