@@ -15,15 +15,25 @@ if _BASE_ENV.exists():
             os.environ.setdefault(_k.strip(), _v.strip().strip('"'))
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.environ.get("MCQ_DATA_DIR", BASE_DIR / "data"))
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-UPLOAD_DIR = DATA_DIR / "uploads"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def env(name: str, default: str = "") -> str:
     v = os.environ.get(name)
     return v if v not in (None, "") else default
+
+
+# Serverless platforms (Vercel) mount /var/task read-only — use /tmp there.
+_ON_SERVERLESS = bool(env("VERCEL")) or not os.access(str(BASE_DIR), os.W_OK)
+DATA_DIR = Path(env("MCQ_DATA_DIR", ""))
+if not DATA_DIR or str(DATA_DIR) == str(Path("data")):
+    DATA_DIR = Path("/tmp/mcq-data") if _ON_SERVERLESS else BASE_DIR / "data"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR = DATA_DIR / "uploads"
+try:
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    UPLOAD_DIR = Path("/tmp/mcq-uploads")
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 DATABASE_URL = env("DATABASE_URL", f"sqlite:///{(DATA_DIR / 'exam.db').as_posix()}")
