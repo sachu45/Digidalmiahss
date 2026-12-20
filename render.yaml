@@ -1,0 +1,25 @@
+# Render.com blueprint for the Python backend (API + exam logic).
+# Deploy: Render Dashboard -> New -> Blueprint -> select this repo/branch.
+services:
+  - type: web
+    name: digidalmia-mcq-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL            # Supabase PostgreSQL connection string
+        sync: false
+      - key: SECRET_KEY              # fixed random string (session signing)
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: OLLAMA_API_KEY          # optional AI fallback
+        sync: false
+      - key: AI_BUDGET_LIMIT_USD
+        value: "5.0"
+      - key: MAX_UPLOAD_MB
+        value: "20"

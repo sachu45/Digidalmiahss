@@ -1,7 +1,7 @@
 import { ArrowLeft, Download, Printer, Target, TrendingDown, TrendingUp } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, formatDateTime, formatDuration, getSessionToken } from "../../lib/api";
+import { api, apiUrl, formatDateTime, formatDuration, getSessionToken } from "../../lib/api";
 import type { FullReport } from "../../lib/types";
 
 const RESULT_STYLES: Record<string, { text: string; label: string }> = {
@@ -62,7 +62,7 @@ export default function StudentReportPage() {
           <div className="flex gap-2">
             <a
               className="btn-secondary !px-3 !py-2"
-              href={`/api/public/session/${token}/report`}
+              href={apiUrl(`/api/public/session/${token}/report/pdf`)}
               target="_blank"
               rel="noreferrer"
               download

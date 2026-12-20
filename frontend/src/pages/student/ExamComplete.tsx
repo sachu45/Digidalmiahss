@@ -1,7 +1,7 @@
 import { CheckCircle2, ClipboardList, Download } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, formatDuration, getSessionToken } from "../../lib/api";
+import { api, apiUrl, formatDuration, getSessionToken } from "../../lib/api";
 import type { ReportSummary } from "../../lib/types";
 
 export default function ExamComplete() {
@@ -84,7 +84,7 @@ export default function ExamComplete() {
         </div>
 
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <a href={`/api/public/session/${token}/report/pdf`} className="btn-secondary" download>
+          <a href={apiUrl(`/api/public/session/${token}/report/pdf`)} className="btn-secondary" download>
             <Download size={15} /> Download PDF report
           </a>
           <button className="btn-primary" onClick={() => navigate("/report")}>

@@ -1,4 +1,12 @@
-const API = "/api";
+// Backend base URL. Local dev: empty -> same-origin /api with the Vite proxy.
+// Deployed: set VITE_API_URL to the hosted API origin (e.g. https://digidalmia-mcq-api.onrender.com).
+const RAW_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+const API = `${RAW_BASE}/api`;
+
+/** Full URL for browser navigation (`/api/...` paths, e.g. PDF downloads). */
+export function apiUrl(path: string): string {
+  return `${RAW_BASE}${path}`;
+}
 
 export function getAdminToken(): string | null {
   return localStorage.getItem("mcq_admin_token");

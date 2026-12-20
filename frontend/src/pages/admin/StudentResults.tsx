@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import AdminLayout from "../../components/AdminLayout";
 import Modal from "../../components/Modal";
 import StudentReportView from "../../components/StudentReportView";
-import { api, formatDateTime, getAdminToken } from "../../lib/api";
+import { api, apiUrl, formatDateTime, getAdminToken } from "../../lib/api";
 import { printFullReport } from "../../lib/printReport";
 import type { FullReport, StudentRow } from "../../lib/types";
 
@@ -158,7 +158,7 @@ export default function StudentResults() {
                         <span className="text-line">·</span>
                         <a
                           className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
-                          href={`/api/admin/students/report/${r.session_id}/pdf?token=${encodeURIComponent(getAdminToken() ?? "")}`}
+                          href={apiUrl(`/api/admin/students/report/${r.session_id}/pdf?token=${encodeURIComponent(getAdminToken() ?? "")}`)}
                           download
                         >
                           <Download size={12} /> PDF
@@ -195,7 +195,7 @@ export default function StudentResults() {
               <button className="btn-secondary" onClick={() => printFullReport(report.data)}>
                 <Printer size={15} /> Print
               </button>
-              <a className="btn-primary" href={`/api/admin/students/report/${report.row.session_id}/pdf?token=${encodeURIComponent(getAdminToken() ?? "")}`} download>
+              <a className="btn-primary" href={apiUrl(`/api/admin/students/report/${report.row.session_id}/pdf?token=${encodeURIComponent(getAdminToken() ?? "")}`)} download>
                 <Download size={15} /> Download PDF
               </a>
             </div>

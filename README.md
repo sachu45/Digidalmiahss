@@ -150,6 +150,19 @@ SQLite tables: `exams`, `questions`, `question_options`, `answer_key_entries`,
 `settings` — all linked by foreign keys with proper relationships. The ORM layer
 (SQLAlchemy 2.x) works unchanged against PostgreSQL via `DATABASE_URL`.
 
+## Hosted architecture (production)
+
+| Piece | Host | Notes |
+|---|---|---|
+| Frontend | **Vercel** (repo root `vercel.json`, static Vite build, SPA fallback) | Set env `VITE_API_URL` to the backend URL before build |
+| API + exam logic | **Render** (Python) using `render.yaml` blueprint | start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, health path `/api/health` |
+| Database | **Supabase PostgreSQL** | set `DATABASE_URL` in the Render env (transaction pooler URI recommended) |
+
+Env vars on Render: `DATABASE_URL`, `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, optional `OLLAMA_API_KEY`.
+On Vercel: `VITE_API_URL` = the Render service URL (e.g. `https://digidalmia-mcq-api.onrender.com`).
+
+Any Python host works with the same commands (Railway/Koyeb/Fly: build `pip install -r requirements.txt`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`). `CORS_ORIGINS` defaults to `*` — restrict it to the Vercel domain in production.
+
 ## Testing
 
 ```bat
