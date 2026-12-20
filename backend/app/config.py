@@ -4,6 +4,16 @@ import os
 import secrets
 from pathlib import Path
 
+# Minimal .env loader (KEY=VALUE lines) so runtime URLs like DATABASE_URL can
+# be stored in backend/.env (git-ignored) without extra dependencies.
+_BASE_ENV = Path(__file__).resolve().parent.parent / ".env"
+if _BASE_ENV.exists():
+    for _line in _BASE_ENV.read_text(encoding="utf-8", errors="ignore").splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _, _v = _line.partition("=")
+            os.environ.setdefault(_k.strip(), _v.strip().strip('"'))
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("MCQ_DATA_DIR", BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
