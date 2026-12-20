@@ -1,0 +1,12 @@
+data/
+backend/data/
+backend/**/__pycache__/
+__pycache__/
+*.pyc
+node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+frontend/node_modules/
+backend/data/uploads/
+.env
+.git/
