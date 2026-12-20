@@ -10,3 +10,6 @@ frontend/node_modules/
 backend/data/uploads/
 .env
 .git/
+
+.vercel
+.env*
