@@ -594,12 +594,13 @@ async def upload_paper(
                 "display_number": pq.number,
                 "order_index": index,
                 "text": pq.text,
+                "topic": pq.topic if hasattr(pq, "topic") else "",
                 "marks": marks,
                 "source": "upload",
             }
             for index, pq in enumerate(parsed)
         ]
-        cols = "exam_id, display_number, order_index, text, marks, source"
+        cols = "exam_id, display_number, order_index, text, topic, marks, source"
         value_rows = ", ".join(
             f"({', '.join(f':q{i}_{k}' for k in q_params[0])})" for i in range(len(q_params))
         )
