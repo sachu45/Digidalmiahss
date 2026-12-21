@@ -207,7 +207,10 @@ def parse_answer_key_text(text: str) -> list[tuple[str, str]]:
     Returns [(question_number, label a-e)]."""
     text = _clean(text)
     entries: list[tuple[str, str]] = []
-    pattern = re.compile(r"(\d{1,3})\s*[.):\-\t|]\s*[\(\[]?\s*(" + _LABEL_GROUP + r")\s*[\)\]]?\s*(?=\s|$|,|;|\|)")
+    pattern = re.compile(
+        r"(\d{1,3})\s*[.):\-\t|]\s*[\(\[]?\s*(" + _LABEL_GROUP + r")\s*[\)\]]?\*?\s*(?=\s|$|,|;|\|)",
+        re.IGNORECASE,
+    )
     for m in pattern.finditer(text):
         raw = m.group(2).lower()
         entries.append((m.group(1), LABEL_ALIASES.get(raw, raw)))
