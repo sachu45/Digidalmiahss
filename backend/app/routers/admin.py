@@ -597,10 +597,11 @@ async def upload_paper(
                 "topic": pq.topic if hasattr(pq, "topic") else "",
                 "marks": marks,
                 "source": "upload",
+                "created_at": utcnow(),
             }
             for index, pq in enumerate(parsed)
         ]
-        cols = "exam_id, display_number, order_index, text, topic, marks, source"
+        cols = "exam_id, display_number, order_index, text, topic, marks, source, created_at"
         value_rows = ", ".join(
             f"({', '.join(f':q{i}_{k}' for k in q_params[0])})" for i in range(len(q_params))
         )
@@ -660,10 +661,11 @@ async def upload_paper(
                     "question_number": number,
                     "answer_label": label,
                     "source": "upload",
+                    "created_at": utcnow(),
                 }
                 for number, label in key_entries
             ]
-            k_bind = "exam_id, question_number, answer_label, source"
+            k_bind = "exam_id, question_number, answer_label, source, created_at"
             k_rows = ", ".join(
                 f"({', '.join(f':k{i}_{kk}' for kk in key_params[0])})" for i in range(len(key_params))
             )
