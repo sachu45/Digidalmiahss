@@ -38,7 +38,8 @@ class Exam(Base):
     class_subject: Mapped[str] = mapped_column(String(30), default="")  # 11th-commerce etc
     language: Mapped[str] = mapped_column(String(10), default="english")  # english | tamil
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | published
+    shuffle_mode: Mapped[str] = mapped_column(String(10), default="none")  # none|questions|options|both
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | published | archived
     paper_filename: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -112,6 +113,7 @@ class ExamSession(Base):
     language: Mapped[str] = mapped_column(String(10), default="english")
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    question_order: Mapped[list | None] = mapped_column(JSON, nullable=True)  # per-session shuffled ids
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | submitted
     auto_submitted: Mapped[bool] = mapped_column(Boolean, default=False)

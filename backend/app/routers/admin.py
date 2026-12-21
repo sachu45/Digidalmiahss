@@ -600,7 +600,6 @@ async def upload_paper(
             for index, pq in enumerate(parsed)
         ]
         cols = "exam_id, display_number, order_index, text, marks, source"
-        bind = ", ".join(f":{k}" for k in q_params[0])
         value_rows = ", ".join(
             f"({', '.join(f':q{i}_{k}' for k in q_params[0])})" for i in range(len(q_params))
         )
@@ -609,7 +608,7 @@ async def upload_paper(
             for k, v in para.items():
                 qid_params[f"q{i}_{k}"] = v
         question_ids = bulk.execute(
-            text(f'INSERT INTO questions ({bind}) VALUES {value_rows} RETURNING id, order_index'),
+            text(f'INSERT INTO questions ({cols}) VALUES {value_rows} RETURNING id, order_index'),
             qid_params,
         ).fetchall()
         qid_by_index = {oidx: qid for qid, oidx in question_ids}

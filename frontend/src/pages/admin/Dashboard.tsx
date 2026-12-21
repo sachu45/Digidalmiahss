@@ -15,6 +15,7 @@ interface DashboardData {
     title: string;
     class_subject: string;
     language: string;
+    shuffle_mode: string;
     status: string;
     question_count: number;
     missing_keys: number;

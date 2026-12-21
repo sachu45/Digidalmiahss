@@ -25,6 +25,7 @@ interface QuestionListData {
     class_subject: string;
     language: string;
     duration_minutes: number | null;
+    shuffle_mode: string;
     question_count: number;
   };
   total: number;
@@ -122,9 +123,7 @@ export default function Questions() {
         res.answer_key && (res.answer_key as Record<string, number>).matched !== undefined
           ? ` Embedded answer key: ${(res.answer_key as Record<string, number>).matched} matched, ${(res.answer_key as Record<string, number>).unmatched} unmatched.`
           : " No embedded answer key found — import one on the Answer Key page.";
-      const shuffleMsg = res.auto_shuffle
-        ? ` Auto-shuffle applied: ${res.auto_shuffle.shuffled_questions} questions + ${res.auto_shuffle.shuffled_options} option sets.`
-        : "";
+      const shuffleMsg = "";
       setMessage({
         kind: "ok",
         text: `"${res.title}": ${res.question_count} questions extracted.${keyMsg}${shuffleMsg}${
@@ -372,36 +371,40 @@ export default function Questions() {
         </div>
       </div>
 
-      {/* shuffle tool */}
+      {/* student shuffle mode */}
       {exam && (
         <div className="card mt-4 p-4">
           <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-navy">
-            <Shuffle size={15} /> Auto-shuffle this paper
+            <Shuffle size={15} /> Student test shuffle (how students see this paper)
           </h2>
-          <p className="mt-1 text-xs text-muted">
-            Randomizes question order and/or option positions — the correct answer moves with its
-            text and the answer key re-aligns automatically.
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            The admin panel always keeps the paper exactly as uploaded. This only decides the
+            presentation each student gets while taking the test — order and options are shuffled
+            per student and stay stable for that student across refreshes.
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <select className="select !py-1.5 text-xs" value={shuffleMode} onChange={(e) => setShuffleMode(e.target.value)}>
-              <option value="both">Questions + options</option>
-              <option value="questions">Questions only</option>
-              <option value="options">Options only</option>
-            </select>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div>
+              <label className="label text-xs">Shuffle mode for students</label>
+              <select className="select" value={shuffleMode} onChange={(e) => setShuffleMode(e.target.value)}>
+                <option value="none">None — uploaded order as-is</option>
+                <option value="questions">Shuffle questions only</option>
+                <option value="options">Shuffle options only</option>
+                <option value="both">Shuffle questions + options</option>
+              </select>
+            </div>
             <button
               className="btn-secondary !px-3 !py-2"
               disabled={busy}
               onClick={async () => {
-                if (!window.confirm(`Shuffle ${shuffleMode} for this paper now?`)) return;
                 setBusy(true);
                 try {
-                  const res = await api<{ shuffled_questions: number; shuffled_options: number }>(
+                  const res = await api<{ shuffle_mode: string }>(
                     `/admin/exam/${exam.id}/shuffle`,
-                    { method: "POST", body: { mode: shuffleMode } }
+                    { method: "PUT", body: { mode: shuffleMode } }
                   );
                   setMessage({
                     kind: "ok",
-                    text: `Shuffled: ${res.shuffled_questions} questions, ${res.shuffled_options} option sets.`,
+                    text: `Student shuffle saved: ${res.shuffle_mode}. Admin panel keeps the uploaded order.`,
                   });
                   await load();
                 } catch (e: any) {
@@ -411,8 +414,11 @@ export default function Questions() {
                 }
               }}
             >
-              <Shuffle size={14} /> Shuffle now
+              Save shuffle mode
             </button>
+            <span className="text-xs text-muted">
+              {data?.exam.shuffle_mode ? `Current: ${data.exam.shuffle_mode}` : "Current: none"}
+            </span>
           </div>
         </div>
       )}

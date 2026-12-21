@@ -138,10 +138,24 @@ def begin_exam(token: str, db: Session = Depends(get_db)):
     if session.status == "submitted":
         raise HTTPException(status_code=409, detail="This examination has already been submitted.")
     if not session.started_at:
-        minutes = session.exam.duration_minutes or get_int(db, "duration_default", 30)
+        exam = session.exam
+        minutes = exam.duration_minutes or get_int(db, "duration_default", 30)
         now = utcnow()
         session.started_at = now
         session.expires_at = now + timedelta(minutes=minutes)
+        # per-session shuffled question order (admin-decided shuffle mode)
+        if (exam.shuffle_mode or "none") in {"questions", "both"}:
+            import random
+
+            ids = [
+                row[0]
+                for row in db.query(Question.id)
+                .filter(Question.exam_id == session.exam_id)
+                .order_by(Question.order_index, Question.id)
+                .all()
+            ]
+            random.shuffle(ids)
+            session.question_order = ids
         db.commit()
     return {"ok": True, **serialize_session(db, session)}
 
@@ -170,6 +184,23 @@ def get_questions(token: str, db: Session = Depends(get_db)):
         .order_by(Question.order_index, Question.id)
         .all()
     )
+
+    # ---- per-session shuffle (mode decided by the admin on the paper) -------
+    # question order comes from the session (set at begin); options are shuffled
+    # deterministically per (session, question) so refreshes keep the same view.
+    mode = session.exam.shuffle_mode or "none"
+    if session.question_order:
+        qmap = {q.id: q for q in questions}
+        questions = [qmap[qid] for qid in session.question_order if qid in qmap] + [
+            q for q in questions if q.id not in set(session.question_order)
+        ]
+
+    import hashlib
+
+    def _stable_option_key(qid: int, label: str) -> int:
+        digest = hashlib.sha256(f"{session.token}:{qid}:{label}".encode()).digest()
+        return int.from_bytes(digest[:8], "big")
+
     saved = {
         a.question_id: {"option_id": a.option_id, "marked": a.marked}
         for a in session.answers
@@ -186,7 +217,14 @@ def get_questions(token: str, db: Session = Depends(get_db)):
                 "marks": q.marks,
                 "options": [
                     {"id": o.id, "label": o.label, "text": o.text, "is_correct": o.is_correct}
-                    for o in q.options
+                    for o in (
+                        sorted(
+                            q.options,
+                            key=lambda o: _stable_option_key(q.id, o.label),
+                        )
+                        if mode in {"options", "both"}
+                        else q.options
+                    )
                 ],
             }
             for q in questions
@@ -207,12 +245,6 @@ def save_answer(token: str, payload: AnswerIn, db: Session = Depends(get_db)):
     if expired:
         return {"expired": True}
 
-    question = (
-        db.query(Question)
-        .options(joinedload(Question.options))
-        .filter(Question.id == payload.question_id, Question.exam_id == session.exam_id)
-        .first()
-    )
     question = (
         db.query(Question)
         .options(joinedload(Question.options))
