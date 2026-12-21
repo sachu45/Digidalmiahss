@@ -3,15 +3,17 @@ import base64
 import hashlib
 import hmac
 import json
+import time
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session, joinedload
 
 from .. import schemas
+from ..db import get_db, engine
 from ..config import (
     ALLOWED_KEY_EXT,
     ALLOWED_PAPER_EXT,
@@ -259,6 +261,7 @@ def list_exams(db: Session = Depends(get_db), username: str = AdminUser):
             "class_subject": e.class_subject,
             "language": e.language,
             "duration_minutes": e.duration_minutes,
+            "shuffle_mode": e.shuffle_mode or "none",
             "status": e.status,
             "paper_filename": e.paper_filename,
             "created_at": iso_z(e.created_at),
@@ -283,6 +286,8 @@ def update_exam_meta(exam_id: int, payload: schemas.ExamMetaIn, db: Session = De
         exam.class_subject = payload.class_subject
     if payload.language is not None:
         exam.language = payload.language
+    if payload.shuffle_mode is not None:
+        exam.shuffle_mode = payload.shuffle_mode
     db.commit()
     return {"ok": True}
 
@@ -309,74 +314,21 @@ def delete_exam(exam_id: int, db: Session = Depends(get_db), username: str = Adm
 # ---------------------------------------------------------------- shuffle
 
 
-def _do_shuffle(db: Session, exam: Exam, mode: str) -> tuple[int, int]:
-    import random
-
-    questions = (
-        db.query(Question)
-        .options(joinedload(Question.options))
-        .filter(Question.exam_id == exam.id)
-        .order_by(Question.order_index, Question.id)
-        .all()
-    )
-    if not questions:
-        raise HTTPException(status_code=400, detail="No questions to shuffle yet.")
-
-    shuffled_questions = 0
-    shuffled_options = 0
-
-    if mode in {"questions", "both"}:
-        random.shuffle(questions)
-        for i, q in enumerate(questions):
-            q.order_index = i
-        shuffled_questions = len(questions)
-
-    if mode in {"options", "both"}:
-        for q in questions:
-            opts = sorted(q.options, key=lambda o: o.label)
-            if len(opts) < 2:
-                continue
-            correct_text = next((o.text for o in opts if o.is_correct), None)
-            texts = [o.text for o in opts]
-            random.shuffle(texts)
-            # two-pass relabel to satisfy the (question_id, label) uniqueness
-            for j, opt in enumerate(opts):
-                opt.label = str(j)
-            db.flush()
-            for j, (opt, new_text) in enumerate(zip(opts, texts)):
-                opt.text = new_text
-                opt.label = chr(ord("a") + j)
-                opt.is_correct = (correct_text is not None and new_text == correct_text)
-            shuffled_options += 1
-
-    # keep imported answer-key entries aligned with the (possibly moved) labels
-    entries = db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam.id).all()
-    for entry in entries:
-        q = next((q for q in questions if (q.display_number or "").split(".")[0] == entry.question_number), None)
-        correct = next((o for o in q.options if o.is_correct), None) if q else None
-        if correct and entry.answer_label != correct.label:
-            entry.answer_label = correct.label
-    db.commit()
-    return shuffled_questions, shuffled_options
-
-
-@router.post("/exam/{exam_id}/shuffle")
-def shuffle_paper(exam_id: int, payload: schemas.ShuffleIn, db: Session = Depends(get_db), username: str = AdminUser):
-    """Auto-shuffle the paper: question order, options (key moves with the
-    option text), or both."""
+@router.put("/exam/{exam_id}/shuffle")
+def set_shuffle_mode(exam_id: int, payload: schemas.ShuffleIn, db: Session = Depends(get_db), username: str = AdminUser):
+    """Decide HOW students taking this paper see it: uploaded order, or shuffled
+    per student (questions / options / both). The admin panel itself always
+    shows the paper exactly as uploaded."""
     exam = get_exam(db, exam_id)
-    if exam.status == "published" and db.query(ExamSession).filter(ExamSession.exam_id == exam_id).count():
-        raise HTTPException(
-            status_code=409,
-            detail="This paper already has student attempts. Unpublish it first, or archive it by uploading a new paper.",
-        )
-    shuffled_questions, shuffled_options = _do_shuffle(db, exam, payload.mode)
-    return {
-        "ok": True,
-        "mode": payload.mode,
-        "shuffled_questions": shuffled_questions,
-        "shuffled_options": shuffled_options,
-    }
+    exam.shuffle_mode = payload.mode
+    db.commit()
+    return {"ok": True, "shuffle_mode": exam.shuffle_mode}
+
+
+@router.get("/exam/{exam_id}/shuffle")
+def get_shuffle_mode(exam_id: int, db: Session = Depends(get_db), username: str = AdminUser):
+    exam = get_exam(db, exam_id)
+    return {"shuffle_mode": exam.shuffle_mode or "none"}
 
 
 # ---------------------------------------------------------------- AI engine
@@ -535,9 +487,9 @@ async def upload_paper(
     if shuffle_mode and shuffle_mode not in {"questions", "options", "both"}:
         raise HTTPException(
             status_code=400,
-            detail="Auto-shuffle must be 'questions', 'options', 'both' or empty.",
+            detail="Student test shuffle must be 'questions', 'options', 'both' or empty (upload order).",
         )
-    payload_shuffles = [shuffle_mode]
+    student_shuffle = shuffle_mode or "none"
     draft = get_draft(db)
     archived_note = ""
     if draft:
@@ -614,19 +566,80 @@ async def upload_paper(
     db.flush()
 
     marks = get_float(db, "marks_per_question", 1.0)
-    for index, pq in enumerate(parsed):
-        q = Question(
-            exam_id=exam.id,
-            display_number=pq.number,
-            order_index=index,
-            text=pq.text,
-            marks=marks,
-            source="upload",
+
+    # ---- BULK INSERTS ------------------------------------------------------
+    # one multi-row INSERT per table (~4 network round trips total) instead of
+    # 98+400 single-row INSERTs — this is what made uploads take ~a minute.
+    t_db0 = time.perf_counter()
+    with engine.begin() as bulk:
+        exam_id = bulk.execute(
+            text(
+                'INSERT INTO exams (title, subject, class_subject, language, status, paper_filename, created_at, shuffle_mode) '
+                "VALUES (:title, :subject, :class_subject, :language, 'draft', :paper_filename, :created_at, :shuffle_mode) RETURNING id"
+            ),
+            {
+                "title": title or f"Examination — {file.filename}",
+                "subject": "",
+                "class_subject": class_subject,
+                "language": language,
+                "paper_filename": file.filename or "",
+                "created_at": utcnow(),
+                "shuffle_mode": student_shuffle,
+            },
+        ).scalar_one()
+
+        q_params = [
+            {
+                "exam_id": exam_id,
+                "display_number": pq.number,
+                "order_index": index,
+                "text": pq.text,
+                "marks": marks,
+                "source": "upload",
+            }
+            for index, pq in enumerate(parsed)
+        ]
+        cols = "exam_id, display_number, order_index, text, marks, source"
+        bind = ", ".join(f":{k}" for k in q_params[0])
+        value_rows = ", ".join(
+            f"({', '.join(f':q{i}_{k}' for k in q_params[0])})" for i in range(len(q_params))
         )
-        db.add(q)
-        db.flush()
-        for label, option_text in sorted(pq.options.items()):
-            db.add(QuestionOption(question_id=q.id, label=label, text=option_text))
+        qid_params: dict = {}
+        for i, para in enumerate(q_params):
+            for k, v in para.items():
+                qid_params[f"q{i}_{k}"] = v
+        question_ids = bulk.execute(
+            text(f'INSERT INTO questions ({bind}) VALUES {value_rows} RETURNING id, order_index'),
+            qid_params,
+        ).fetchall()
+        qid_by_index = {oidx: qid for qid, oidx in question_ids}
+
+        o_params: list[dict] = []
+        for index, pq in enumerate(parsed):
+            for label, option_text in sorted(pq.options.items()):
+                o_params.append(
+                    {
+                        "question_id": qid_by_index[index],
+                        "label": label,
+                        "text": option_text,
+                        "is_correct": False,
+                    }
+                )
+        if o_params:
+            oc_bind = "question_id, label, text, is_correct"
+            o_value_rows = ", ".join(
+                f"({', '.join(f':o{i}_{k}' for k in o_params[0])})" for i in range(len(o_params))
+            )
+            o_bind_params: dict = {}
+            for i, para in enumerate(o_params):
+                for k, v in para.items():
+                    o_bind_params[f"o{i}_{k}"] = v
+            bulk.execute(
+                text(f'INSERT INTO question_options ({oc_bind}) VALUES {o_value_rows}'),
+                o_bind_params,
+            )
+    db_ms = time.perf_counter() - t_db0
+    exam_id_int = int(exam_id)
 
     # Auto-import an embedded answer key (teacher-copy block in the same
     # document, table or list styles) so scoring works without a second upload.
@@ -639,14 +652,31 @@ async def upload_paper(
             if key_entries:
                 warnings.append("Answer key was read by Ollama AI (offline parser could not).")
         if key_entries:
-            db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam.id).delete()
-            for number, label in key_entries:
-                db.add(
-                    AnswerKeyEntry(
-                        exam_id=exam.id, question_number=number, answer_label=label, source="upload"
-                    )
+            db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam_id_int).delete()
+            db.flush()
+            key_params = [
+                {
+                    "exam_id": exam_id_int,
+                    "question_number": number,
+                    "answer_label": label,
+                    "source": "upload",
+                }
+                for number, label in key_entries
+            ]
+            k_bind = "exam_id, question_number, answer_label, source"
+            k_rows = ", ".join(
+                f"({', '.join(f':k{i}_{kk}' for kk in key_params[0])})" for i in range(len(key_params))
+            )
+            k_bind_params: dict = {}
+            for i, para in enumerate(key_params):
+                for kk, vv in para.items():
+                    k_bind_params[f"k{i}_{kk}"] = vv
+            with engine.begin() as bulk2:
+                bulk2.execute(
+                    text(f'INSERT INTO answer_key_entries ({k_bind}) VALUES {k_rows}'),
+                    k_bind_params,
                 )
-            result = _match_keys(db, exam)
+            result = _match_keys(db, exam_id_int)
             answer_key_info = {"auto_imported": True, "entries": len(key_entries), **result}
         else:
             warnings.append(
@@ -655,32 +685,17 @@ async def upload_paper(
 
     db.commit()
 
-    # auto-shuffle after extraction (teacher's 'auto shuffle' option at upload)
-    if shuffle_mode:
-        shuffled_questions, shuffled_options = _do_shuffle(db, exam, shuffle_mode)
-        response_extra = {
-            "auto_shuffle": {
-                "mode": shuffle_mode,
-                "shuffled_questions": shuffled_questions,
-                "shuffled_options": shuffled_options,
-            }
-        }
-        if answer_key_info:
-            result = _match_keys(db, exam)
-            response_extra["answer_key"] = {"auto_imported": True, **{"entries": answer_key_info["entries"]}, **result}
-        warnings.append(
-            f"Auto-shuffled: {shuffled_questions} question order, {shuffled_options} options (answer key re-aligned)."
-        )
-
     response = {
-        "exam_id": exam.id,
-        "title": exam.title,
-        "class_subject": exam.class_subject,
-        "language": exam.language,
+        "exam_id": exam_id_int,
+        "title": title or f"Examination — {file.filename}",
+        "class_subject": class_subject,
+        "language": language,
         "question_count": len(parsed),
         "total_marks": len(parsed) * marks,
         "warnings": warnings,
         "answer_key": answer_key_info,
+        "shuffle_mode": student_shuffle,
+        "timings_ms": {"database": int(db_ms * 1000)},
     }
     if archived_note:
         response["archived_draft"] = True
@@ -690,23 +705,25 @@ async def upload_paper(
             f"Embedded answer key detected and imported: {answer_key_info['matched']} matched, "
             f"{answer_key_info['unmatched']} unmatched."
         )
-    if shuffle_mode:
-        response["auto_shuffle"] = {
-            "mode": shuffle_mode,
-            "shuffled_questions": shuffled_questions,
-            "shuffled_options": shuffled_options,
-        }
+    if student_shuffle != "none":
+        response["shuffle_mode_note"] = (
+            f"Students taking this paper will see it {'shuffled: ' + student_shuffle if student_shuffle != 'none' else 'as uploaded'}."
+        )
+        response["warnings"].append(
+            f"Student test shuffle set to '{student_shuffle}' — the admin panel keeps the uploaded order."
+        )
     return response
 
 
-def _match_keys(db: Session, exam: Exam) -> dict:
+def _match_keys(db: Session, exam) -> dict:
     """Deterministically link key entries to questions by question number and
     apply is_correct on options. Returns match statistics."""
+    exam_id = exam.id if isinstance(exam, Exam) else int(exam)
     db.flush()  # make pending entries visible (session autoflush is off)
     questions = (
         db.query(Question)
         .options(joinedload(Question.options))
-        .filter(Question.exam_id == exam.id)
+        .filter(Question.exam_id == exam_id)
         .all()
     )
     by_number: dict[str, Question] = {}
@@ -715,7 +732,7 @@ def _match_keys(db: Session, exam: Exam) -> dict:
         by_number.setdefault(numeric, q)
     matched = unmatched = 0
     unmatched_numbers: list[str] = []
-    for entry in db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam.id).all():
+    for entry in db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam_id).all():
         q = by_number.get(entry.question_number)
         if not q:
             unmatched += 1
@@ -776,6 +793,7 @@ def list_questions(
             "class_subject": exam.class_subject,
             "language": exam.language,
             "duration_minutes": exam.duration_minutes,
+            "shuffle_mode": exam.shuffle_mode or "none",
             "question_count": len(db.query(Question).filter(Question.exam_id == exam_id).all() or []),
         },
         "total": total,

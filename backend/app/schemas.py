@@ -158,6 +158,7 @@ class ExamMetaIn(BaseModel):
     duration_minutes: int | None = Field(default=None, ge=1, le=600)
     class_subject: str | None = Field(default=None, max_length=30)
     language: str | None = Field(default=None, max_length=10)
+    shuffle_mode: Literal["none", "questions", "options", "both"] | None = None
 
 
 # ---------- Response models ----------
