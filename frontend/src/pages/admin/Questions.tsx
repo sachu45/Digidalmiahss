@@ -1,4 +1,16 @@
-import { AlertTriangle, Eye, KeyRound, Pencil, Plus, Rocket, Search, Trash2, Upload, Clock } from "lucide-react";
+import {
+  AlertTriangle,
+  Clock,
+  Eye,
+  KeyRound,
+  Pencil,
+  Plus,
+  Rocket,
+  Search,
+  Shuffle,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import AdminLayout from "../../components/AdminLayout";
 import Modal from "../../components/Modal";
@@ -63,6 +75,8 @@ export default function Questions() {
   const [upClass, setUpClass] = useState("12th-accountancy");
   const [upLang, setUpLang] = useState("english");
   const [upDuration, setUpDuration] = useState("30");
+  const [autoShuffle, setAutoShuffle] = useState("both");
+  const [shuffleMode, setShuffleMode] = useState("both");
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function load(q = query) {
@@ -93,22 +107,27 @@ export default function Questions() {
     setBusy(true);
     setMessage(null);
     try {
+      const shuffleQuery = autoShuffle ? `&shuffle=${encodeURIComponent(autoShuffle)}` : "";
       const res = await uploadFile<{
         question_count: number;
         warnings: string[];
         answer_key: { matched?: number; unmatched?: number } | {};
         title: string;
+        auto_shuffle?: { shuffled_questions: number; shuffled_options: number };
       }>(
-        `/admin/upload/paper?class_subject=${upClass}&language=${upLang}&replace=${replaceDraft ? "true" : "false"}`,
+        `/admin/upload/paper?class_subject=${upClass}&language=${upLang}&replace=${replaceDraft ? "true" : "false"}${shuffleQuery}`,
         file
       );
       const keyMsg =
         res.answer_key && (res.answer_key as Record<string, number>).matched !== undefined
           ? ` Embedded answer key: ${(res.answer_key as Record<string, number>).matched} matched, ${(res.answer_key as Record<string, number>).unmatched} unmatched.`
           : " No embedded answer key found — import one on the Answer Key page.";
+      const shuffleMsg = res.auto_shuffle
+        ? ` Auto-shuffle applied: ${res.auto_shuffle.shuffled_questions} questions + ${res.auto_shuffle.shuffled_options} option sets.`
+        : "";
       setMessage({
         kind: "ok",
-        text: `"${res.title}": ${res.question_count} questions extracted.${keyMsg}${
+        text: `"${res.title}": ${res.question_count} questions extracted.${keyMsg}${shuffleMsg}${
           res.warnings?.length ? " Notes: " + res.warnings.join(" ") : ""
         }`,
       });
@@ -328,6 +347,21 @@ export default function Questions() {
             <input type="checkbox" checked={replaceDraft} onChange={(e) => setReplaceDraft(e.target.checked)} />
             Replace existing draft
           </label>
+          <label className="flex items-center gap-1.5 text-xs text-muted">
+            <input
+              type="checkbox"
+              checked={!!autoShuffle}
+              onChange={(e) => setAutoShuffle(e.target.checked ? "both" : "")}
+            />
+            Auto-shuffle on upload
+          </label>
+          {autoShuffle && (
+            <select className="select !py-1.5 text-xs" value={autoShuffle} onChange={(e) => setAutoShuffle(e.target.value)}>
+              <option value="both">Questions + options</option>
+              <option value="questions">Questions only</option>
+              <option value="options">Options only</option>
+            </select>
+          )}
           <button
             className="btn-secondary !px-3 !py-2"
             onClick={() => setEditQ({ ...EMPTY_Q })}
@@ -337,6 +371,51 @@ export default function Questions() {
           </button>
         </div>
       </div>
+
+      {/* shuffle tool */}
+      {exam && (
+        <div className="card mt-4 p-4">
+          <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-navy">
+            <Shuffle size={15} /> Auto-shuffle this paper
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            Randomizes question order and/or option positions — the correct answer moves with its
+            text and the answer key re-aligns automatically.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <select className="select !py-1.5 text-xs" value={shuffleMode} onChange={(e) => setShuffleMode(e.target.value)}>
+              <option value="both">Questions + options</option>
+              <option value="questions">Questions only</option>
+              <option value="options">Options only</option>
+            </select>
+            <button
+              className="btn-secondary !px-3 !py-2"
+              disabled={busy}
+              onClick={async () => {
+                if (!window.confirm(`Shuffle ${shuffleMode} for this paper now?`)) return;
+                setBusy(true);
+                try {
+                  const res = await api<{ shuffled_questions: number; shuffled_options: number }>(
+                    `/admin/exam/${exam.id}/shuffle`,
+                    { method: "POST", body: { mode: shuffleMode } }
+                  );
+                  setMessage({
+                    kind: "ok",
+                    text: `Shuffled: ${res.shuffled_questions} questions, ${res.shuffled_options} option sets.`,
+                  });
+                  await load();
+                } catch (e: any) {
+                  setMessage({ kind: "err", text: e.message });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <Shuffle size={14} /> Shuffle now
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Exam-level controls */}
       {exam && (

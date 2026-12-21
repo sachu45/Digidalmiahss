@@ -13,3 +13,6 @@ backend/data/uploads/
 
 .vercel
 .env*
+
+.netlify/
+netlify_out.txt

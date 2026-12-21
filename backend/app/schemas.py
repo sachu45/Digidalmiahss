@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 VALID_COMBOS = (
@@ -131,6 +133,10 @@ class AnswerKeyIn(BaseModel):
 
 class DifficultyAutoIn(BaseModel):
     mode: str = "manual"
+
+
+class ShuffleIn(BaseModel):
+    mode: Literal["questions", "options", "both"] = "both"
 
 
 class ConfigUpdateIn(BaseModel):

@@ -289,16 +289,94 @@ def update_exam_meta(exam_id: int, payload: schemas.ExamMetaIn, db: Session = De
 
 @router.delete("/exam/{exam_id}")
 def delete_exam(exam_id: int, db: Session = Depends(get_db), username: str = AdminUser):
+    """Delete a paper without student sessions. Papers with student records are
+    permanently safe — this archives them instead (status='archived')."""
     exam = get_exam(db, exam_id)
     sessions = db.query(ExamSession).filter(ExamSession.exam_id == exam_id).count()
     if sessions:
-        raise HTTPException(
-            status_code=409,
-            detail=f"{sessions} student session(s) are attached to this paper (reports are permanent). Unpublish instead.",
-        )
+        exam.status = "archived"
+        db.commit()
+        return {
+            "ok": True,
+            "archived": True,
+            "message": f"Archived instead of deleted — {sessions} student session(s)/reports are preserved and no longer visible to students.",
+        }
     db.delete(exam)
     db.commit()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- shuffle
+
+
+def _do_shuffle(db: Session, exam: Exam, mode: str) -> tuple[int, int]:
+    import random
+
+    questions = (
+        db.query(Question)
+        .options(joinedload(Question.options))
+        .filter(Question.exam_id == exam.id)
+        .order_by(Question.order_index, Question.id)
+        .all()
+    )
+    if not questions:
+        raise HTTPException(status_code=400, detail="No questions to shuffle yet.")
+
+    shuffled_questions = 0
+    shuffled_options = 0
+
+    if mode in {"questions", "both"}:
+        random.shuffle(questions)
+        for i, q in enumerate(questions):
+            q.order_index = i
+        shuffled_questions = len(questions)
+
+    if mode in {"options", "both"}:
+        for q in questions:
+            opts = sorted(q.options, key=lambda o: o.label)
+            if len(opts) < 2:
+                continue
+            correct_text = next((o.text for o in opts if o.is_correct), None)
+            texts = [o.text for o in opts]
+            random.shuffle(texts)
+            # two-pass relabel to satisfy the (question_id, label) uniqueness
+            for j, opt in enumerate(opts):
+                opt.label = str(j)
+            db.flush()
+            for j, (opt, new_text) in enumerate(zip(opts, texts)):
+                opt.text = new_text
+                opt.label = chr(ord("a") + j)
+                opt.is_correct = (correct_text is not None and new_text == correct_text)
+            shuffled_options += 1
+
+    # keep imported answer-key entries aligned with the (possibly moved) labels
+    entries = db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam.id).all()
+    for entry in entries:
+        q = next((q for q in questions if (q.display_number or "").split(".")[0] == entry.question_number), None)
+        correct = next((o for o in q.options if o.is_correct), None) if q else None
+        if correct and entry.answer_label != correct.label:
+            entry.answer_label = correct.label
+    db.commit()
+    return shuffled_questions, shuffled_options
+
+
+@router.post("/exam/{exam_id}/shuffle")
+def shuffle_paper(exam_id: int, payload: schemas.ShuffleIn, db: Session = Depends(get_db), username: str = AdminUser):
+    """Auto-shuffle the paper: question order, options (key moves with the
+    option text), or both."""
+    exam = get_exam(db, exam_id)
+    if exam.status == "published" and db.query(ExamSession).filter(ExamSession.exam_id == exam_id).count():
+        raise HTTPException(
+            status_code=409,
+            detail="This paper already has student attempts. Unpublish it first, or archive it by uploading a new paper.",
+        )
+    shuffled_questions, shuffled_options = _do_shuffle(db, exam, payload.mode)
+    return {
+        "ok": True,
+        "mode": payload.mode,
+        "shuffled_questions": shuffled_questions,
+        "shuffled_options": shuffled_options,
+    }
 
 
 # ---------------------------------------------------------------- AI engine
@@ -445,6 +523,7 @@ async def upload_paper(
     class_subject: str = Query(default=""),
     language: str = Query(default="english"),
     replace: bool = Query(default=False),
+    shuffle: str = Query(default=""),
     db: Session = Depends(get_db),
     username: str = AdminUser,
 ):
@@ -452,18 +531,33 @@ async def upload_paper(
         raise HTTPException(status_code=400, detail="Select a valid class/subject for the paper.")
     if language not in {"english", "tamil"}:
         raise HTTPException(status_code=400, detail="Language must be 'english' or 'tamil'.")
+    shuffle_mode = (shuffle or "").strip()
+    if shuffle_mode and shuffle_mode not in {"questions", "options", "both"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Auto-shuffle must be 'questions', 'options', 'both' or empty.",
+        )
+    payload_shuffles = [shuffle_mode]
     draft = get_draft(db)
+    archived_note = ""
     if draft:
         if replace:
             sessions = db.query(ExamSession).filter(ExamSession.exam_id == draft.id).count()
             if sessions:
-                raise HTTPException(status_code=409, detail="The existing draft has student sessions; delete it in the Exams list instead.")
-            db.delete(draft)
+                # keep every session/report safe: archive instead of deleting
+                draft.status = "archived"
+                archived_note = (
+                    f"Previous draft '{draft.title}' was archived with its {sessions} student "
+                    "session(s) preserved — students cannot reach it and it no longer blocks uploads."
+                )
+            else:
+                db.delete(draft)
+                archived_note = ""
             db.commit()
         else:
             raise HTTPException(
                 status_code=409,
-                detail=f"A draft examination '{draft.title}' already exists. Publish, delete it, or tick 'Replace draft'.",
+                detail=f"A draft examination '{draft.title}' already exists. Publish, delete it, tick 'Replace draft', or delete it from the Exams list.",
             )
 
     path = await _save_and_validate_upload(file, ALLOWED_PAPER_EXT)
@@ -561,21 +655,47 @@ async def upload_paper(
 
     db.commit()
 
+    # auto-shuffle after extraction (teacher's 'auto shuffle' option at upload)
+    if shuffle_mode:
+        shuffled_questions, shuffled_options = _do_shuffle(db, exam, shuffle_mode)
+        response_extra = {
+            "auto_shuffle": {
+                "mode": shuffle_mode,
+                "shuffled_questions": shuffled_questions,
+                "shuffled_options": shuffled_options,
+            }
+        }
+        if answer_key_info:
+            result = _match_keys(db, exam)
+            response_extra["answer_key"] = {"auto_imported": True, **{"entries": answer_key_info["entries"]}, **result}
+        warnings.append(
+            f"Auto-shuffled: {shuffled_questions} question order, {shuffled_options} options (answer key re-aligned)."
+        )
+
     response = {
         "exam_id": exam.id,
         "title": exam.title,
         "class_subject": exam.class_subject,
         "language": exam.language,
         "question_count": len(parsed),
-        "total_marks": get_exam(db, exam.id).title and len(parsed) * marks,
+        "total_marks": len(parsed) * marks,
         "warnings": warnings,
         "answer_key": answer_key_info,
     }
+    if archived_note:
+        response["archived_draft"] = True
+        response["warnings"].append(archived_note)
     if answer_key_info:
         response["warnings"].append(
             f"Embedded answer key detected and imported: {answer_key_info['matched']} matched, "
             f"{answer_key_info['unmatched']} unmatched."
         )
+    if shuffle_mode:
+        response["auto_shuffle"] = {
+            "mode": shuffle_mode,
+            "shuffled_questions": shuffled_questions,
+            "shuffled_options": shuffled_options,
+        }
     return response
 
 

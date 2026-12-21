@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#2563eb"/>
+  <path d="M32 13 8 24l24 11 24-11z" fill="#ffffff"/>
+  <path d="M19 29.5V40c0 4.4 5.8 8 13 8s13-3.6 13-8V29.5l-6 3.2V40c0 1.9-3.1 4-7 4s-7-2.1-7-4v-7.3z" fill="#ffffff" opacity="0.95"/>
+  <path d="M50 26.2V38" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="50" cy="41.5" r="2.8" fill="#ffffff"/>
+  <text x="32" y="47" font-family="Segoe UI, Arial, sans-serif" font-size="0" fill="#ffffff">M</text>
+</svg>

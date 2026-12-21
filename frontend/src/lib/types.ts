@@ -17,14 +17,14 @@ export interface ExamQuestion {
 }
 
 export const EXAM_COMBOS: { key: string; label: string }[] = [
-  { key: "11th-commerce-english", label: "11th Commerce — English" },
-  { key: "11th-commerce-tamil", label: "11th Commerce — Tamil" },
-  { key: "12th-commerce-english", label: "12th Commerce — English" },
-  { key: "12th-commerce-tamil", label: "12th Commerce — Tamil" },
-  { key: "11th-accountancy-english", label: "11th Accountancy — English" },
-  { key: "11th-accountancy-tamil", label: "11th Accountancy — Tamil" },
-  { key: "12th-accountancy-english", label: "12th Accountancy — English" },
-  { key: "12th-accountancy-tamil", label: "12th Accountancy — Tamil" },
+  { key: "11th-commerce-english", label: "11th Commerce (English)" },
+  { key: "11th-commerce-tamil", label: "11th Commerce (Tamil)" },
+  { key: "12th-commerce-english", label: "12th Commerce (English)" },
+  { key: "12th-commerce-tamil", label: "12th Commerce (Tamil)" },
+  { key: "11th-accountancy-english", label: "11th Accountancy (English)" },
+  { key: "11th-accountancy-tamil", label: "11th Accountancy (Tamil)" },
+  { key: "12th-accountancy-english", label: "12th Accountancy (English)" },
+  { key: "12th-accountancy-tamil", label: "12th Accountancy (Tamil)" },
 ];
 
 export interface SessionInfo {
