@@ -147,6 +147,16 @@ async function widths(theme, width, height) {
   const desktop = width >= 1024;
   await layout(page, `${name} question`);
   await shot(page, `${name.replace(/\W+/g, "-")}-question`);
+  if (phone) {
+    const looks = await page.getByRole("group", { name: "Options" }).getByRole("button").evaluateAll(async (all) => {
+      const { x, y } = all[2].getBoundingClientRect();
+      return { looks: all.map((o) => getComputedStyle(o).borderColor + getComputedStyle(o).backgroundColor), x, y };
+    });
+    await page.mouse.move(looks.x + 20, looks.y + 20);
+    await page.waitForTimeout(300);
+    const after = await page.getByRole("group", { name: "Options" }).getByRole("button").evaluateAll((all) => all.map((o) => getComputedStyle(o).borderColor + getComputedStyle(o).backgroundColor));
+    assert.equal(new Set([...looks.looks, ...after]).size, 1, "no option looks chosen before a tap");
+  }
   // options are visible labels a–d in order even when their content is shuffled
   await optionButton(page, "b").click();
   await page.locator(".anim-right, .anim-wrong").first().waitFor();
