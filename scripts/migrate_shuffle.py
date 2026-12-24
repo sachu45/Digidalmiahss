@@ -50,9 +50,6 @@ def postgres_migrate(url: str) -> None:
 if __name__ == "__main__":
     here = Path(__file__).parent.parent / "backend" / "data" / "exam.db"
     sqlite_migrate(str(here))
-    SUPABASE = os.environ.get(
-        "SUPABASE_DB",
-        "postgresql://postgres.xaimdtwotivvcidjjvsi:Sarrvesh%402007@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require",
-    )
+    SUPABASE = os.environ["SUPABASE_DB"]
     postgres_migrate(SUPABASE)
     print("migration done")

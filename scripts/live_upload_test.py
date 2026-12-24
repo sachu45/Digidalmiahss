@@ -1,3 +1,4 @@
+import os
 import sys
 import time
 
@@ -5,7 +6,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import httpx
 
 c = httpx.Client(base_url="https://digidalmia-exam.vercel.app/api", timeout=600)
-tok = c.post("/admin/login", json={"username": "Ravikumar@admin", "password": "Sarrveshravi@2007"}).json()["access_token"]
+tok = c.post("/admin/login", json={"username": os.environ["ADMIN_USERNAME"], "password": os.environ["ADMIN_PASSWORD"]}).json()["access_token"]
 c.headers.update({"Authorization": "Bearer " + tok})
 t0 = time.perf_counter()
 r = c.post(

@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-os.environ["DATABASE_URL"] = "postgresql://postgres:Sarrvesh%402007@db.xaimdtwotivvcidjjvsi.supabase.co:5432/postgres"
+os.environ["DATABASE_URL"]  # must be set in your shell
 
 import sqlite3
 from pathlib import Path

@@ -5,7 +5,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import httpx
 
 c = httpx.Client(base_url="https://digidalmia-exam.vercel.app/api", timeout=90)
-tok = c.post("/admin/login", json={"username": "Ravikumar@admin", "password": "Sarrveshravi@2007"}).json()["access_token"]
+tok = c.post("/admin/login", json={"username": os.environ["ADMIN_USERNAME"], "password": os.environ["ADMIN_PASSWORD"]}).json()["access_token"]
 c.headers.update({"Authorization": "Bearer " + tok})
 
 exams = c.get("/admin/exams").json()
@@ -17,7 +17,7 @@ for e in exams:
         # hard-delete via direct SQL (archive-protective API won't remove history)
         import os
 
-        os.environ["DATABASE_URL"] = "postgresql://postgres.xaimdtwotivvcidjjvsi:Sarrvesh%402007@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require"
+        os.environ["DATABASE_URL"]  # must be set in your shell
         import psycopg
 
         conn = psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=15)

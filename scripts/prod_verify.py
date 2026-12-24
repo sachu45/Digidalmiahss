@@ -1,4 +1,5 @@
 """Live verification of every change on production."""
+import os
 import sys
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -27,7 +28,7 @@ r = httpx.get("https://digidalmia-exam.vercel.app/favicon.svg")
 check("favicon.svg served", r.status_code == 200 and "svg" in r.headers.get("content-type", ""), f"{r.status_code}")
 
 # 3. admin login + upload-with-sessions archiving + shuffle
-r = c.post("/admin/login", json={"username": "Ravikumar@admin", "password": "Sarrveshravi@2007"})
+r = c.post("/admin/login", json={"username": os.environ["ADMIN_USERNAME"], "password": os.environ["ADMIN_PASSWORD"]})
 check("admin login", r.status_code == 200, r.text[:60])
 c.headers.update({"Authorization": "Bearer " + r.json()["access_token"]})
 

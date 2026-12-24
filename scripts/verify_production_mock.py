@@ -17,7 +17,7 @@ def check(name, cond, extra=""):
 c = httpx.Client(base_url=BASE, timeout=180)
 
 # ---------- admin ----------
-r = c.post("/admin/login", json={"username": "Ravikumar@admin", "password": "Sarrveshravi@2007"})
+r = c.post("/admin/login", json={"username": os.environ["ADMIN_USERNAME"], "password": os.environ["ADMIN_PASSWORD"]})
 check("1. admin login", r.status_code == 200)
 c.headers.update({"Authorization": "Bearer " + r.json()["access_token"]})
 
@@ -124,7 +124,7 @@ check("22. admin report PDF download (?token=)", r.status_code == 200 and r.cont
 # ---------- cleanup: remove mock exam from production ----------
 import os
 
-os.environ["DATABASE_URL"] = "postgresql://postgres.xaimdtwotivvcidjjvsi:Sarrvesh%402007@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require"
+os.environ["DATABASE_URL"]  # must be set in your shell
 import psycopg
 
 conn = psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=15)

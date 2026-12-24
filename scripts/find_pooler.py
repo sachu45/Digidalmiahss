@@ -1,5 +1,6 @@
 """Find the Supabase pooler region for project xaimdtwotivvcidjjvsi by trying
 each regional pooler host with the project's credentials."""
+import os
 import socket
 import sys
 
@@ -32,7 +33,7 @@ for host in candidates:
 
 import psycopg
 
-PASSWORD = "Sarrvesh%402007"
+PASSWORD = os.environ["SUPABASE_DB_PASSWORD"]
 for host, ip in working:
     url = f"postgresql://postgres.{REF}:{PASSWORD}@{host}:6543/postgres?sslmode=require"
     try:

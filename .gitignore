@@ -16,3 +16,9 @@ backend/data/uploads/
 
 .netlify/
 netlify_out.txt
+
+# never commit: signing keys, exported logs, stray shell output
+secret_key
+logs.jsonl
+/-w
+.pytest_cache/

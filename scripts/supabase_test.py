@@ -5,9 +5,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, "backend")
 import os
 
-os.environ["DATABASE_URL"] = (
-    "postgresql://postgres:Sarrvesh%402007@db.xaimdtwotivvcidjjvsi.supabase.co:5432/postgres"
-)
+os.environ["DATABASE_URL"]  # must be set in your shell
 
 from sqlalchemy import inspect, text
 
