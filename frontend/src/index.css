@@ -9,9 +9,46 @@
   }
 }
 
+/* Themes: all screens only use these four colours, so a new subject needs one
+   block here, one entry in lib/theme.ts and its drawings in ThemeBackdrop.tsx.
+   The first block is also the look of the start page and the admin console. */
+@layer base {
+  :root,
+  [data-theme] {
+    --theme-deep: 18 38 74; /* navy: header, headings */
+    --theme: 36 86 128; /* steel blue */
+    --theme-soft: 233 241 248;
+    --theme-mark: 184 137 46; /* subtle gold */
+    --page: 244 247 250;
+  }
+  [data-theme="acc"] {
+    --theme: 45 104 76; /* muted green */
+    --theme-soft: 236 244 239;
+    --theme-mark: 184 137 46; /* subtle gold */
+    --page: 247 248 245;
+  }
+  [data-theme="com"] {
+    --theme: 15 112 110; /* teal */
+    --theme-soft: 232 245 244;
+    --theme-mark: 217 112 32; /* subtle orange */
+    --page: 245 249 250;
+  }
+}
+
 @layer components {
+  .exam-page {
+    background-color: rgb(var(--page));
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-theme px-4 py-2.5 text-sm font-medium text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-theme {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-theme px-5 text-base font-semibold text-white transition-colors hover:brightness-95 disabled:opacity-50;
+  }
+  .btn-theme-outline {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-theme-deep transition-colors hover:bg-slate-50 disabled:opacity-40;
   }
   .btn-secondary {
     @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-medium text-navy transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
@@ -23,16 +60,81 @@
     @apply rounded-xl border border-line bg-white shadow-card;
   }
   .input {
-    @apply w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm text-navy outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100;
+    @apply min-h-[44px] w-full rounded-lg border border-line bg-white px-3 py-2 text-base text-navy sm:text-sm outline-none transition focus:border-theme focus:ring-2 focus:ring-theme/20;
   }
   .label {
     @apply mb-1.5 block text-sm font-medium text-navy;
   }
   .select {
-    @apply rounded-lg border border-line bg-white px-2.5 py-2 text-sm text-navy outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100;
+    @apply rounded-lg border border-line bg-white px-2.5 py-2 text-sm text-navy outline-none focus:border-theme focus:ring-2 focus:ring-theme/20;
   }
   .badge {
     @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+}
+
+:focus-visible {
+  outline: 3px solid rgb(var(--theme));
+  outline-offset: 2px;
+}
+.bg-theme-deep :focus-visible {
+  outline-color: #fff;
+}
+
+/* ---------- answer feedback: transform and opacity only, so it stays smooth
+   on cheap phones. Without animation every element rests in its final state. */
+@keyframes answer-right {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgb(22 163 74 / 0.55); }
+  35% { transform: scale(1.035); }
+  60% { transform: scale(0.99); }
+  100% { transform: scale(1); box-shadow: 0 0 0 16px rgb(22 163 74 / 0); }
+}
+@keyframes answer-wrong {
+  0%, 100% { transform: translateX(0); }
+  15%, 55% { transform: translateX(-8px); }
+  35%, 75% { transform: translateX(8px); }
+  90% { transform: translateX(-3px); }
+}
+@keyframes answer-reveal {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(22 163 74 / 0); }
+  30%, 70% { box-shadow: 0 0 0 6px rgb(22 163 74 / 0.3); }
+}
+@keyframes pop-in {
+  0% { transform: scale(0) rotate(-35deg); }
+  70% { transform: scale(1.35) rotate(6deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes rise-in {
+  from { transform: translateY(14px); opacity: 0; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes burst {
+  0% { transform: translate(0, 0) scale(0.4); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(var(--x), var(--y)) scale(1) rotate(var(--r)); opacity: 0; }
+}
+@keyframes float-up {
+  0% { transform: translateY(6px) scale(0.6); opacity: 0; }
+  25%, 65% { transform: translateY(-14px) scale(1); opacity: 1; }
+  100% { transform: translateY(-34px) scale(1); opacity: 0; }
+}
+.anim-right { animation: answer-right 650ms ease-out; }
+.anim-wrong { animation: answer-wrong 480ms ease-in-out; }
+.anim-reveal { animation: answer-reveal 900ms ease-in-out 480ms 2; }
+.anim-pop { animation: pop-in 420ms cubic-bezier(0.3, 1.4, 0.6, 1) backwards; }
+.anim-rise { animation: rise-in 320ms ease-out backwards; }
+.anim-fade { animation: fade-in 400ms ease-out; }
+.burst-bit { opacity: 0; animation: burst 850ms cubic-bezier(0.15, 0.7, 0.4, 1) both; }
+.anim-float { opacity: 0; animation: float-up 1100ms ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 

@@ -38,7 +38,10 @@ class Exam(Base):
     class_subject: Mapped[str] = mapped_column(String(30), default="")  # 11th-commerce etc
     language: Mapped[str] = mapped_column(String(10), default="english")  # english | tamil
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | published
+    shuffle_mode: Mapped[str] = mapped_column(String(10), default="none")  # none|questions|options|both
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | published | archived
+    # goes up whenever a question changes: names the copy phones and the CDN keep
+    content_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     paper_filename: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -49,6 +52,12 @@ class Exam(Base):
     answer_keys: Mapped[list["AnswerKeyEntry"]] = relationship(
         back_populates="exam", cascade="all, delete-orphan"
     )
+
+    @property
+    def subject_code(self) -> str:
+        """ACC / COM, from the category stored on the paper. The student
+        interface picks its visual theme from this and nothing else."""
+        return "ACC" if "accountancy" in (self.class_subject or "") else "COM"
 
 
 class Question(Base):
@@ -61,6 +70,7 @@ class Question(Base):
     text: Mapped[str] = mapped_column(Text)
     topic: Mapped[str] = mapped_column(String(160), default="")
     marks: Mapped[float] = mapped_column(Float, default=1.0)
+    explanation: Mapped[str] = mapped_column(Text, default="", server_default="")
     source: Mapped[str] = mapped_column(String(20), default="upload")  # upload | manual
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -112,6 +122,7 @@ class ExamSession(Base):
     language: Mapped[str] = mapped_column(String(10), default="english")
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    question_order: Mapped[list | None] = mapped_column(JSON, nullable=True)  # per-session shuffled ids
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | submitted
     auto_submitted: Mapped[bool] = mapped_column(Boolean, default=False)

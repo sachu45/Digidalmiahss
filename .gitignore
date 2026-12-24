@@ -10,3 +10,15 @@ frontend/node_modules/
 backend/data/uploads/
 .env
 .git/
+
+.vercel
+.env*
+
+.netlify/
+netlify_out.txt
+
+# never commit: signing keys, exported logs, stray shell output
+secret_key
+logs.jsonl
+/-w
+.pytest_cache/

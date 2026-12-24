@@ -1,6 +1,7 @@
 """PDF rendering of individual student reports (ReportLab, offline)."""
 import io
 from datetime import datetime, timezone
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -58,7 +59,7 @@ def build_report_pdf(data: dict) -> bytes:
 
     story = [
         Paragraph("Individual Performance Report", h1),
-        Paragraph(data.get("exam_title", "Examination"), sub),
+        Paragraph(escape(data.get("exam_title", "Examination")), sub),
         HRFlowable(width="100%", color=BLUE, thickness=1.2, spaceBefore=6, spaceAfter=8),
         Paragraph("Student Information", h2),
     ]
@@ -131,13 +132,13 @@ def build_report_pdf(data: dict) -> bytes:
     weak = data.get("weak_topics") or []
     if strong:
         insight_lines.append(
-            "Strong areas: " + ", ".join(f"{s['topic']} ({s['accuracy']:.0f}%)" for s in strong[:5])
+            "Strong areas: " + ", ".join(f"{escape(s['topic'])} ({s['accuracy']:.0f}%)" for s in strong[:5])
         )
     else:
         insight_lines.append("Strong areas: —")
     if weak:
         insight_lines.append(
-            "Areas requiring improvement: " + ", ".join(f"{w['topic']} ({w['accuracy']:.0f}%)" for w in weak[:5])
+            "Areas requiring improvement: " + ", ".join(f"{escape(w['topic'])} ({w['accuracy']:.0f}%)" for w in weak[:5])
         )
     else:
         insight_lines.append("Areas requiring improvement: —")
@@ -159,9 +160,9 @@ def build_report_pdf(data: dict) -> bytes:
         rows.append(
             [
                 q["display_number"],
-                Paragraph(q["question"][:160], cell),
-                Paragraph(q["student_text"] or "—", cell),
-                Paragraph(q["correct_text"] or "—", cell),
+                Paragraph(escape(q["question"][:160]), cell),
+                Paragraph(escape(q["student_text"] or "—"), cell),
+                Paragraph(escape(q["correct_text"] or "—"), cell),
                 result_text,
             ]
         )

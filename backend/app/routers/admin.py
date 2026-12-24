@@ -1,18 +1,25 @@
 """Administrator API. Every route except /login requires a valid bearer token."""
 import base64
+import csv
 import hashlib
-import hmac
+import io
 import json
+import logging
+import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from sqlalchemy import func
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
 from .. import schemas
 from ..config import (
+    ADMIN_PASSWORD,
+    ADMIN_USERNAME,
     ALLOWED_KEY_EXT,
     ALLOWED_PAPER_EXT,
     MAX_UPLOAD_MB,
@@ -26,23 +33,30 @@ from ..models import (
     ExamSession,
     Question,
     QuestionOption,
+    StudentAnswer,
     StudentReport,
     iso_z,
     utcnow,
 )
-from ..security import AdminUser, check_credentials, create_admin_token
-from ..services import extract, ollama_client, scoring
+from ..security import (
+    AdminUser,
+    check_credentials,
+    create_admin_token,
+    guard_login,
+    hash_password,
+    record_login,
+)
+from ..services import extract, ollama_client, paper_import, scoring, tabular
 from ..services.report_pdf import build_report_pdf
-from .. import settings as app_settings
 from ..settings import (
     EDITABLE,
     get_float,
-    get_int,
     get_setting,
     set_setting,
 )
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+log = logging.getLogger("uvicorn.error")
 
 
 # ---------------------------------------------------------------- helpers
@@ -56,7 +70,7 @@ def get_exam(db: Session, exam_id: int) -> Exam:
 
 
 def get_draft(db: Session) -> Exam | None:
-    return db.query(Exam).filter(Exam.status == "draft").order_by(Exam.id.desc()).first()
+    return paper_import.find_draft(db)
 
 
 def _clean_title(line: str) -> str:
@@ -65,17 +79,26 @@ def _clean_title(line: str) -> str:
     return re.sub(r"[_\-]{4,}", " ", line).strip()
 
 
-def missing_key_count(db: Session, exam_id: int) -> int:
-    q_ids = [q.id for q in db.query(Question).filter(Question.exam_id == exam_id).all()]
-    if not q_ids:
-        return 0
-    with_key = (
-        db.query(QuestionOption.question_id)
-        .filter(QuestionOption.question_id.in_(q_ids), QuestionOption.is_correct.is_(True))
+def paper_counts(db: Session, exam_id: int | None = None) -> dict[int, tuple[int, int]]:
+    """{exam_id: (questions, questions without a correct option)} in one query."""
+    keyed = (
+        db.query(QuestionOption.question_id.label("qid"))
+        .filter(QuestionOption.is_correct.is_(True))
         .distinct()
+        .subquery()
     )
-    covered = {row[0] for row in with_key}
-    return len(set(q_ids) - covered)
+    query = (
+        db.query(Question.exam_id, func.count(Question.id), func.count(keyed.c.qid))
+        .outerjoin(keyed, keyed.c.qid == Question.id)
+        .group_by(Question.exam_id)
+    )
+    if exam_id is not None:
+        query = query.filter(Question.exam_id == exam_id)
+    return {eid: (total, total - with_key) for eid, total, with_key in query.all()}
+
+
+def missing_key_count(db: Session, exam_id: int) -> int:
+    return paper_counts(db, exam_id).get(exam_id, (0, 0))[1]
 
 
 def _read_text_file(path: Path, suffix: str) -> str:
@@ -83,7 +106,19 @@ def _read_text_file(path: Path, suffix: str) -> str:
         return extract.extract_text_from_docx(str(path))
     if suffix == ".pdf":
         return extract.extract_text_from_pdf(str(path))
-    return path.read_text(encoding="utf-8", errors="ignore")
+    text = extract.decode_text(path.read_bytes())
+    if suffix == ".csv":  # answer-key files: "1,b" reads like the table "1 | b"
+        return "\n".join(" | ".join(row) for row in csv.reader(io.StringIO(text, newline="")))
+    return text
+
+
+def _friendly_read_error(suffix: str, exc: Exception) -> HTTPException:
+    log.warning("could not read uploaded %s: %r", suffix, exc)
+    return HTTPException(
+        status_code=422,
+        detail=f"This {suffix.lstrip('.').upper()} file could not be read — it may be damaged, password-protected "
+        "or saved in a different format. Open it, save it again and retry. Nothing was changed.",
+    )
 
 
 async def _parse_upload_into_text(path: Path, suffix: str, db: Session) -> str:
@@ -108,7 +143,17 @@ async def _parse_upload_into_text(path: Path, suffix: str, db: Session) -> str:
                 "Alternatively upload PDF/DOCX/TXT or enter questions manually.",
             )
         return result["text"]
-    return _read_text_file(path, suffix)
+    try:
+        text = await run_in_threadpool(_read_text_file, path, suffix)
+    except Exception as exc:
+        raise _friendly_read_error(suffix, exc) from exc
+    if suffix == ".pdf" and not text.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="This PDF contains only scanned pictures, no readable text. Upload the original Word file, or a PDF "
+            "exported from it. Nothing was changed.",
+        )
+    return text
 
 
 async def _save_and_validate_upload(file: UploadFile, allowed: set[str]) -> Path:
@@ -140,26 +185,27 @@ def _admin_credentials(db: Session) -> tuple[str, str]:
 
 
 @router.post("/login")
-def login(payload: schemas.LoginIn, db: Session = Depends(get_db)):
+def login(payload: schemas.LoginIn, request: Request, db: Session = Depends(get_db)):
+    guard_login(request)
     stored_user, stored_password = _admin_credentials(db)
-    if not check_credentials(payload.username, payload.password, stored_user, stored_password):
+    ok = check_credentials(payload.username, payload.password, stored_user, stored_password)
+    record_login(request, ok)
+    if not ok:
         raise HTTPException(status_code=401, detail="Invalid username or password")
     return {"access_token": create_admin_token(payload.username), "username": payload.username}
 
 
 @router.post("/change-credentials")
-def change_credentials(payload: schemas.ChangeCredentialsIn, db: Session = Depends(get_db)):
+def change_credentials(payload: schemas.ChangeCredentialsIn, request: Request, db: Session = Depends(get_db)):
     """Available from the admin login page — requires the CURRENT credentials."""
+    guard_login(request)
     username, password = _admin_credentials(db)
-    provided_user = payload.current_username.strip() == username
-    try:
-        provided_pass = hmac.compare_digest(payload.current_password.encode(), password.encode())
-    except Exception:
-        provided_pass = False
-    if not (provided_user and provided_pass):
+    ok = check_credentials(payload.current_username.strip(), payload.current_password, username, password)
+    record_login(request, ok)
+    if not ok:
         raise HTTPException(status_code=401, detail="Current username or password is incorrect.")
     set_setting(db, "admin_username", payload.new_username.strip())
-    set_setting(db, "admin_password", payload.new_password.strip())
+    set_setting(db, "admin_password", hash_password(payload.new_password.strip()))
     db.commit()
     return {"ok": True, "username": payload.new_username.strip()}
 
@@ -174,7 +220,6 @@ def me(username: str = AdminUser):
 
 @router.get("/dashboard")
 def dashboard(db: Session = Depends(get_db), username: str = AdminUser):
-    latest = db.query(Exam).order_by(Exam.id.desc()).first()
     students_total = db.query(ExamSession).filter(ExamSession.status == "submitted").count()
     active = db.query(ExamSession).filter(ExamSession.status == "active").count()
     avg_percentage = round(float(db.query(func.avg(StudentReport.percentage)).scalar() or 0.0), 1)
@@ -195,6 +240,7 @@ def dashboard(db: Session = Depends(get_db), username: str = AdminUser):
     ]
 
     exams = db.query(Exam).order_by(Exam.id.desc()).all()
+    counts = paper_counts(db)
     exam_list = []
     for e in exams:
         exam_list.append(
@@ -204,8 +250,8 @@ def dashboard(db: Session = Depends(get_db), username: str = AdminUser):
                 "class_subject": e.class_subject,
                 "language": e.language,
                 "status": e.status,
-                "question_count": db.query(Question).filter(Question.exam_id == e.id).count(),
-                "missing_keys": missing_key_count(db, e.id),
+                "question_count": counts.get(e.id, (0, 0))[0],
+                "missing_keys": counts.get(e.id, (0, 0))[1],
                 "published_at": iso_z(e.published_at),
             }
         )
@@ -233,8 +279,9 @@ def dashboard(db: Session = Depends(get_db), username: str = AdminUser):
         }
         for session, report, exam in recent
     ]
+    draft = get_draft(db)
     return {
-        "draft_exam_id": get_draft(db).id if get_draft(db) else None,
+        "draft_exam_id": draft.id if draft else None,
         "students_total": students_total,
         "active_sessions": active,
         "avg_percentage": avg_percentage,
@@ -251,6 +298,7 @@ def dashboard(db: Session = Depends(get_db), username: str = AdminUser):
 @router.get("/exams")
 def list_exams(db: Session = Depends(get_db), username: str = AdminUser):
     exams = db.query(Exam).order_by(Exam.id.desc()).all()
+    counts = paper_counts(db)
     return [
         {
             "id": e.id,
@@ -259,12 +307,13 @@ def list_exams(db: Session = Depends(get_db), username: str = AdminUser):
             "class_subject": e.class_subject,
             "language": e.language,
             "duration_minutes": e.duration_minutes,
+            "shuffle_mode": e.shuffle_mode or "none",
             "status": e.status,
             "paper_filename": e.paper_filename,
             "created_at": iso_z(e.created_at),
             "published_at": iso_z(e.published_at),
-            "question_count": db.query(Question).filter(Question.exam_id == e.id).count(),
-            "missing_keys": missing_key_count(db, e.id),
+            "question_count": counts.get(e.id, (0, 0))[0],
+            "missing_keys": counts.get(e.id, (0, 0))[1],
         }
         for e in exams
     ]
@@ -283,30 +332,56 @@ def update_exam_meta(exam_id: int, payload: schemas.ExamMetaIn, db: Session = De
         exam.class_subject = payload.class_subject
     if payload.language is not None:
         exam.language = payload.language
+    if payload.shuffle_mode is not None:
+        exam.shuffle_mode = payload.shuffle_mode
     db.commit()
     return {"ok": True}
 
 
 @router.delete("/exam/{exam_id}")
 def delete_exam(exam_id: int, db: Session = Depends(get_db), username: str = AdminUser):
+    """Delete a paper without student sessions. Papers with student records are
+    permanently safe — this archives them instead (status='archived')."""
     exam = get_exam(db, exam_id)
     sessions = db.query(ExamSession).filter(ExamSession.exam_id == exam_id).count()
     if sessions:
-        raise HTTPException(
-            status_code=409,
-            detail=f"{sessions} student session(s) are attached to this paper (reports are permanent). Unpublish instead.",
-        )
+        exam.status = "archived"
+        db.commit()
+        return {
+            "ok": True,
+            "archived": True,
+            "message": f"Archived instead of deleted — {sessions} student session(s)/reports are preserved and no longer visible to students.",
+        }
+    db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam_id).delete()
     db.delete(exam)
     db.commit()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- shuffle
+
+
+@router.put("/exam/{exam_id}/shuffle")
+def set_shuffle_mode(exam_id: int, payload: schemas.ShuffleIn, db: Session = Depends(get_db), username: str = AdminUser):
+    """Decide HOW students taking this paper see it: uploaded order, or shuffled
+    per student (questions / options / both). The admin panel itself always
+    shows the paper exactly as uploaded."""
+    exam = get_exam(db, exam_id)
+    exam.shuffle_mode = payload.mode
+    db.commit()
+    return {"ok": True, "shuffle_mode": exam.shuffle_mode}
+
+
+@router.get("/exam/{exam_id}/shuffle")
+def get_shuffle_mode(exam_id: int, db: Session = Depends(get_db), username: str = AdminUser):
+    exam = get_exam(db, exam_id)
+    return {"shuffle_mode": exam.shuffle_mode or "none"}
 
 
 # ---------------------------------------------------------------- AI engine
 
 
 def _ai_cache_get(db: Session) -> dict:
-    import json
-
     raw = get_setting(db, "ai_extract_cache")
     if raw:
         try:
@@ -317,8 +392,6 @@ def _ai_cache_get(db: Session) -> dict:
 
 
 def _ai_cache_put(db: Session, cache: dict) -> None:
-    import json
-
     set_setting(db, "ai_extract_cache", json.dumps(cache))
     db.commit()
 
@@ -334,18 +407,16 @@ def _paper_quality(parsed) -> float:
 async def _ai_extract_questions(db: Session, text: str) -> tuple[list, list[str]]:
     """Ollama-powered fallback extraction: chunked, JSON-validated, cached by
     content hash so the same paper is never paid for twice."""
-    import hashlib
-
-    from dataclasses import dataclass, field as dc_field
-
     cfg = ollama_client.effective_config(db)
     if not cfg["enabled"] or not cfg["api_key_set"]:
         return [], []
 
     cache = _ai_cache_get(db)
     digest = hashlib.sha1(text.encode("utf-8", errors="ignore")).hexdigest()
-    if digest in cache:
-        return [], [f"Paper content hash {digest[:8]} was already processed by AI — cached result used, no new API spend."]
+    if isinstance(cache.get(digest), list):
+        return [extract.ParsedQuestion(number=n, text=t, options=o) for n, t, o in cache[digest]], [
+            f"Paper content hash {digest[:8]} was already processed by AI — cached result used, no new API spend."
+        ]
 
     CHUNK = 9000
     chunks = [text[i : i + CHUNK] for i in range(0, len(text), CHUNK)]
@@ -389,19 +460,13 @@ async def _ai_extract_questions(db: Session, text: str) -> tuple[list, list[str]
                     continue
                 number = str(item.get("number", "")).strip() or str(len(recovered) + 1)
 
-                @dataclass
-                class _PQ:
-                    number: str
-                    text: str
-                    options: dict = dc_field(default_factory=dict)
-
-                recovered.append(_PQ(number=number, text=text_q, options=normalized))
+                recovered.append(extract.ParsedQuestion(number=number[:20], text=text_q, options=normalized))
                 keep += 1
             except Exception:
                 continue
         notes.append(f"AI fragment {ci}/{len(chunks)}: {keep} valid question(s)")
     if recovered:
-        cache[digest] = len(recovered)
+        cache[digest] = [[q.number, q.text, q.options] for q in recovered]
         _ai_cache_put(db, cache)
     return recovered, notes
 
@@ -439,41 +504,177 @@ async def _ai_extract_key(db: Session, key_text: str) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------- paper upload
 
 
+@router.get("/upload/limits")
+def upload_limits(username: str = AdminUser):
+    return {
+        "max_mb": MAX_UPLOAD_MB,
+        "paper_types": sorted(ALLOWED_PAPER_EXT),
+        "key_types": sorted(ALLOWED_KEY_EXT),
+    }
+
+
 @router.post("/upload/paper")
 async def upload_paper(
     file: UploadFile = File(...),
     class_subject: str = Query(default=""),
     language: str = Query(default="english"),
     replace: bool = Query(default=False),
+    shuffle: str = Query(default=""),
+    duration_minutes: int | None = Query(default=None, ge=1, le=600),
+    skip_duplicates: bool = Query(default=True),
     db: Session = Depends(get_db),
     username: str = AdminUser,
 ):
+    """Read, validate and store a question paper. Nothing — including an
+    existing draft — is touched until the new paper has been read successfully,
+    and storage is all-or-nothing (see services/paper_import.py)."""
     if class_subject not in {"11th-commerce", "12th-commerce", "11th-accountancy", "12th-accountancy"}:
         raise HTTPException(status_code=400, detail="Select a valid class/subject for the paper.")
     if language not in {"english", "tamil"}:
         raise HTTPException(status_code=400, detail="Language must be 'english' or 'tamil'.")
+    shuffle_mode = (shuffle or "").strip()
+    if shuffle_mode and shuffle_mode not in {"questions", "options", "both"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Student test shuffle must be 'questions', 'options', 'both' or empty (upload order).",
+        )
+    student_shuffle = shuffle_mode or "none"
     draft = get_draft(db)
-    if draft:
-        if replace:
-            sessions = db.query(ExamSession).filter(ExamSession.exam_id == draft.id).count()
-            if sessions:
-                raise HTTPException(status_code=409, detail="The existing draft has student sessions; delete it in the Exams list instead.")
-            db.delete(draft)
-            db.commit()
-        else:
-            raise HTTPException(
-                status_code=409,
-                detail=f"A draft examination '{draft.title}' already exists. Publish, delete it, or tick 'Replace draft'.",
-            )
+    if draft and not replace:  # fail fast, before reading a large file
+        raise _draft_exists(draft.title)
 
+    t0 = time.perf_counter()
     path = await _save_and_validate_upload(file, ALLOWED_PAPER_EXT)
+    suffix = path.suffix.lower()
+    key_text = ""
+    title = ""
     try:
-        raw_text = await _parse_upload_into_text(path, path.suffix.lower(), db)
+        if suffix in {".xlsx", ".csv"}:
+            try:
+                parsed, warnings, title = await run_in_threadpool(tabular.parse_question_table, str(path), suffix)
+            except tabular.ImportFormatError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            except Exception as exc:
+                raise _friendly_read_error(suffix, exc) from exc
+        else:
+            raw_text = await _parse_upload_into_text(path, suffix, db)
+            parsed, warnings, title, key_text = await _questions_from_text(db, raw_text)
     finally:
         path.unlink(missing_ok=True)
 
+    key_entries: list[tuple[str, str]] = []
+    if key_text.strip():
+        key_entries = extract.parse_answer_key_text(key_text)
+        if not key_entries:
+            # AI rescue for table/odd formats the offline parser cannot read
+            key_entries = await _ai_extract_key(db, key_text)
+            if key_entries:
+                warnings.append("Answer key was read by Ollama AI (offline parser could not).")
+        if not key_entries:
+            warnings.append(
+                "Embedded answer key detected but could not be read (offline + AI). Import it manually on the Answer Key page."
+            )
+    from_key_section = bool(key_entries)
+    if not key_entries:  # answers written with each question, or in an Answer column
+        key_entries = [(q.number.split(".")[0], q.answer) for q in parsed if q.answer]
+
+    linked = paper_import.apply_answer_key(parsed, key_entries)
+    checked = paper_import.validate_questions(
+        parsed, invalid_keys=extract.invalid_key_entries(key_text), skip_duplicates=skip_duplicates
+    )
+    unmatched = [n for n, _, i in linked if i is None]
+    title = title or f"Examination — {Path(file.filename or 'paper').stem}"
+    position = {id(q): i for i, q in enumerate(checked.questions)}
+    linked = [(n, label, position.get(id(parsed[i])) if i is not None else None) for n, label, i in linked]
+    parse_ms = int((time.perf_counter() - t0) * 1000)
+
+    t1 = time.perf_counter()
+    try:
+        saved = await run_in_threadpool(
+            paper_import.save_paper,
+            db,
+            title=title,
+            class_subject=class_subject,
+            language=language,
+            filename=file.filename or "",
+            shuffle_mode=student_shuffle,
+            duration_minutes=duration_minutes,
+            default_marks=get_float(db, "marks_per_question", 1.0),
+            questions=checked.questions,
+            key_entries=linked,
+            replace_draft=replace,
+        )
+    except paper_import.DraftExists as exc:
+        raise _draft_exists(exc.title) from exc
+    except (SQLAlchemyError, paper_import.VerificationError) as exc:
+        log.exception("paper upload rolled back")
+        reason = f" ({exc})" if isinstance(exc, paper_import.VerificationError) else ""
+        raise HTTPException(
+            status_code=503,
+            detail=f"The database could not store the paper{reason}. None of the {len(checked.questions)} questions were "
+            "saved and your previous draft is unchanged — it is safe to try again.",
+        ) from exc
+    save_ms = int((time.perf_counter() - t1) * 1000)
+
+    answer_key_info: dict = {}
+    if key_entries:
+        answer_key_info = {
+            "auto_imported": True,
+            "entries": len(key_entries),
+            "matched": saved.matched,
+            "unmatched": len(unmatched),
+            "unmatched_numbers": unmatched,
+        }
+        if from_key_section:
+            warnings.append(
+                f"Embedded answer key detected and imported: {saved.matched} matched, {len(unmatched)} unmatched."
+            )
+    if saved.archived_title:
+        warnings.append(
+            f"Previous draft '{saved.archived_title}' was archived with its {saved.archived_sessions} student "
+            "session(s) preserved — students cannot reach it and it no longer blocks uploads."
+        )
+    if student_shuffle != "none":
+        warnings.append(f"Student test shuffle set to '{student_shuffle}' — the admin panel keeps the uploaded order.")
+
+    needs_attention = sorted({i["number"] for i in checked.issues if i["blocking"]}, key=lambda n: (len(n), n))
+    marks = sum(q.marks or get_float(db, "marks_per_question", 1.0) for q in checked.questions)
+    return {
+        "exam_id": saved.exam_id,
+        "title": title,
+        "class_subject": class_subject,
+        "language": language,
+        "question_count": saved.inserted,
+        "total_marks": marks,
+        "warnings": warnings,
+        "answer_key": answer_key_info,
+        "shuffle_mode": student_shuffle,
+        "archived_draft": bool(saved.archived_title),
+        "timings_ms": {"parse": parse_ms, "database": save_ms},
+        "report": {
+            "found": len(parsed),
+            "saved": saved.inserted,
+            "verified": saved.verified,
+            "options_saved": saved.options,
+            "with_answer": saved.matched,
+            "skipped_duplicates": checked.skipped_duplicates,
+            "needs_attention": needs_attention,
+            "issues": checked.issues,
+        },
+    }
+
+
+def _draft_exists(title: str) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail=f"A draft examination '{title}' already exists. Publish, delete it, tick 'Replace draft', or delete it from the Exams list.",
+    )
+
+
+async def _questions_from_text(db: Session, raw_text: str) -> tuple[list, list[str], str, str]:
+    """Returns (questions, warnings, title, answer key text)."""
     paper_text, key_text = extract.split_paper_and_key(raw_text)
-    parsed, warnings = extract.parse_mcq_text(paper_text)
+    parsed, warnings = await run_in_threadpool(extract.parse_mcq_text, paper_text)
 
     # ---- AI fallback (Ollama / Ollama Cloud via API key) ---------------------
     # PRIMARY = offline engine (always runs first, free).
@@ -496,107 +697,42 @@ async def upload_paper(
     if not parsed:
         raise HTTPException(
             status_code=422,
-            detail=(
-                "No questions could be extracted (offline parser failed and the Ollama AI fallback could not recover them: "
-                + " | ".join(ai_notes[:3])
-                + "). "
-                "Check the Ollama API key in Examination Config, or add questions manually."
-            ),
+            detail="No questions could be found in this file. Number each question (1. 2. 3.) and label its options "
+            "(a) (b) (c) (d), or use the Excel layout. Nothing was changed."
+            + (" AI fallback: " + " | ".join(ai_notes[:3]) if ai_notes else ""),
         )
-
     title = ""
     for line in paper_text.split("\n"):
         line = _clean_title(line)
-        if 10 < len(line) < 160 and not line.lstrip()[0].isdigit():
+        if 10 < len(line) < 160 and not line[0].isdigit():
             title = line
             break
-    exam = Exam(
-        title=title or f"Examination — {file.filename}",
-        class_subject=class_subject,
-        language=language,
-        paper_filename=file.filename or "",
-    )
-    db.add(exam)
-    db.flush()
-
-    marks = get_float(db, "marks_per_question", 1.0)
-    for index, pq in enumerate(parsed):
-        q = Question(
-            exam_id=exam.id,
-            display_number=pq.number,
-            order_index=index,
-            text=pq.text,
-            marks=marks,
-            source="upload",
-        )
-        db.add(q)
-        db.flush()
-        for label, option_text in sorted(pq.options.items()):
-            db.add(QuestionOption(question_id=q.id, label=label, text=option_text))
-
-    # Auto-import an embedded answer key (teacher-copy block in the same
-    # document, table or list styles) so scoring works without a second upload.
-    answer_key_info: dict = {}
-    if key_text.strip():
-        key_entries = extract.parse_answer_key_text(key_text)
-        if not key_entries:
-            # AI rescue for table/odd formats the offline parser cannot read
-            key_entries = await _ai_extract_key(db, key_text)
-            if key_entries:
-                warnings.append("Answer key was read by Ollama AI (offline parser could not).")
-        if key_entries:
-            db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam.id).delete()
-            for number, label in key_entries:
-                db.add(
-                    AnswerKeyEntry(
-                        exam_id=exam.id, question_number=number, answer_label=label, source="upload"
-                    )
-                )
-            result = _match_keys(db, exam)
-            answer_key_info = {"auto_imported": True, "entries": len(key_entries), **result}
-        else:
-            warnings.append(
-                "Embedded answer key detected but could not be read (offline + AI). Import it manually on the Answer Key page."
-            )
-
-    db.commit()
-
-    response = {
-        "exam_id": exam.id,
-        "title": exam.title,
-        "class_subject": exam.class_subject,
-        "language": exam.language,
-        "question_count": len(parsed),
-        "total_marks": get_exam(db, exam.id).title and len(parsed) * marks,
-        "warnings": warnings,
-        "answer_key": answer_key_info,
-    }
-    if answer_key_info:
-        response["warnings"].append(
-            f"Embedded answer key detected and imported: {answer_key_info['matched']} matched, "
-            f"{answer_key_info['unmatched']} unmatched."
-        )
-    return response
+    return parsed, warnings, title, key_text
 
 
-def _match_keys(db: Session, exam: Exam) -> dict:
+def _match_keys(db: Session, exam) -> dict:
     """Deterministically link key entries to questions by question number and
     apply is_correct on options. Returns match statistics."""
+    exam_id = exam.id if isinstance(exam, Exam) else int(exam)
     db.flush()  # make pending entries visible (session autoflush is off)
     questions = (
         db.query(Question)
         .options(joinedload(Question.options))
-        .filter(Question.exam_id == exam.id)
+        .filter(Question.exam_id == exam_id)
         .all()
     )
-    by_number: dict[str, Question] = {}
-    for q in questions:
-        numeric = (q.display_number or "").split(".")[0]
-        by_number.setdefault(numeric, q)
+    by_number: dict[str, list[Question]] = {}
+    for q in sorted(questions, key=lambda q: (q.order_index, q.id)):
+        by_number.setdefault((q.display_number or "").split(".")[0], []).append(q)
+    used: dict[str, int] = {}
     matched = unmatched = 0
     unmatched_numbers: list[str] = []
-    for entry in db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam.id).all():
-        q = by_number.get(entry.question_number)
+    for entry in db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam_id).order_by(AnswerKeyEntry.id).all():
+        # the n-th entry for a repeated number belongs to its n-th question
+        slot = used.get(entry.question_number, 0)
+        used[entry.question_number] = slot + 1
+        same_number = by_number.get(entry.question_number, [])
+        q = same_number[slot] if slot < len(same_number) else None
         if not q:
             unmatched += 1
             unmatched_numbers.append(entry.question_number)
@@ -624,6 +760,7 @@ def _serialize_question(item: Question) -> dict:
         "text": item.text,
         "topic": item.topic,
         "marks": item.marks,
+        "explanation": item.explanation,
         "source": item.source,
         "options": [{"id": o.id, "label": o.label, "text": o.text, "is_correct": o.is_correct} for o in item.options],
     }
@@ -656,7 +793,8 @@ def list_questions(
             "class_subject": exam.class_subject,
             "language": exam.language,
             "duration_minutes": exam.duration_minutes,
-            "question_count": len(db.query(Question).filter(Question.exam_id == exam_id).all() or []),
+            "shuffle_mode": exam.shuffle_mode or "none",
+            "question_count": db.query(Question).filter(Question.exam_id == exam_id).count(),
         },
         "total": total,
         "missing_keys": missing_key_count(db, exam_id),
@@ -683,30 +821,45 @@ def create_question(
         text=payload.text.strip(),
         topic=payload.topic.strip(),
         marks=payload.marks,
+        explanation=(payload.explanation or "").strip(),
         source="manual",
     )
     db.add(q)
     db.flush()
     _apply_options(db, q, payload.options, payload.correct_label)
+    _content_changed(db, exam_id)
     db.commit()
     return {"ok": True, "id": q.id}
 
 
+def _content_changed(db: Session, exam_id: int) -> None:
+    """Give the paper a new address, so no phone or CDN keeps the old text."""
+    db.query(Exam).filter(Exam.id == exam_id).update({Exam.content_version: Exam.content_version + 1})
+
+
 def _apply_options(db: Session, q: Question, options: list, correct_label: str) -> None:
-    q.options.clear()
-    db.flush()
-    correct = correct_label.strip().lower()
-    correct = {"1": "a", "2": "b", "3": "c", "4": "d", "அ": "a", "ஆ": "b", "இ": "c", "ஈ": "d"}.get(correct, correct)
-    for entry in options:
-        label = {"1": "a", "2": "b", "3": "c", "4": "d", "அ": "a", "ஆ": "b", "இ": "c", "ஈ": "d"}.get(entry.label, entry.label)
-        db.add(
-            QuestionOption(
-                question_id=q.id,
-                label=label,
-                text=entry.text.strip(),
-                is_correct=(label == correct),
-            )
-        )
+    """Update options in place. Students' answers point at option rows, so
+    correcting a typo must never delete and re-create them."""
+    correct = extract.normalise_label(correct_label)
+    wanted = {extract.normalise_label(entry.label): entry.text.strip() for entry in options}
+    if correct not in wanted:
+        raise HTTPException(status_code=400, detail=f"Option '{correct_label}' is marked correct but does not exist.")
+    existing = {o.label: o for o in q.options}
+    for label, option in existing.items():
+        if label not in wanted:
+            if db.query(StudentAnswer.id).filter(StudentAnswer.option_id == option.id).first():
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Option {label.upper()} was already chosen by a student and cannot be removed. You can still edit its text.",
+                )
+            q.options.remove(option)
+    for label, body in wanted.items():
+        option = existing.get(label)
+        if option is None:
+            option = QuestionOption(label=label)
+            q.options.append(option)
+        option.text = body
+        option.is_correct = label == correct
     db.flush()
 
 
@@ -720,9 +873,12 @@ def update_question(
     question.text = payload.text.strip()
     question.topic = payload.topic.strip()
     question.marks = payload.marks
+    if payload.explanation is not None:
+        question.explanation = payload.explanation.strip()
     if payload.display_number:
         question.display_number = payload.display_number.strip()
     _apply_options(db, question, payload.options, payload.correct_label)
+    _content_changed(db, question.exam_id)
     db.commit()
     return {"ok": True}
 
@@ -732,6 +888,15 @@ def delete_question(question_id: int, db: Session = Depends(get_db), username: s
     question = db.query(Question).filter(Question.id == question_id).first()
     if not question:
         raise HTTPException(status_code=404, detail="Question not found")
+    if db.query(StudentAnswer.id).filter(StudentAnswer.question_id == question_id).first():
+        raise HTTPException(
+            status_code=409,
+            detail="Students have already answered this question, so it cannot be deleted. You can still edit it.",
+        )
+    db.query(AnswerKeyEntry).filter(AnswerKeyEntry.matched_question_id == question_id).update(
+        {AnswerKeyEntry.matched_question_id: None}
+    )
+    _content_changed(db, question.exam_id)
     db.delete(question)
     db.commit()
     return {"ok": True}
@@ -775,10 +940,6 @@ async def upload_answer_key(
     entries = extract.parse_answer_key_text(key_text or text)
     if not entries:
         entries = await _ai_extract_key(db, key_text or text)
-        if entries:
-            warnings_note = f"Answer key read by Ollama AI ({len(entries)} entries)."
-        else:
-            warnings_note = None
     if not entries:
         raise HTTPException(
             status_code=422,
@@ -787,7 +948,6 @@ async def upload_answer_key(
     db.query(AnswerKeyEntry).filter(AnswerKeyEntry.exam_id == exam.id).delete()
     for number, label in entries:
         db.add(AnswerKeyEntry(exam_id=exam.id, question_number=number, answer_label=label, source="upload"))
-    db.commit()
     result = _match_keys(db, exam)
     result["note"] = "Answer key read by Ollama AI." if entries and not extract.parse_answer_key_text(key_text or text) else ""
     return {"ok": True, "entries": len(entries), **result}

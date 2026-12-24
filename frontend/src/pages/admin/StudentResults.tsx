@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import AdminLayout from "../../components/AdminLayout";
 import Modal from "../../components/Modal";
 import StudentReportView from "../../components/StudentReportView";
-import { api, formatDateTime, getAdminToken } from "../../lib/api";
+import { api, apiUrl, formatDateTime, getAdminToken } from "../../lib/api";
 import { printFullReport } from "../../lib/printReport";
 import type { FullReport, StudentRow } from "../../lib/types";
 
@@ -142,7 +142,7 @@ export default function StudentResults() {
                   <td className="py-2.5 pr-2">
                     <span
                       className={`badge ${
-                        r.status === "submitted" ? "bg-green-50 text-green-700" : "bg-blue-50 text-blue-700"
+                        r.status === "submitted" ? "bg-green-50 text-green-700" : "bg-theme-soft text-theme"
                       }`}
                       title={r.auto_submitted ? "Auto-submitted on timer expiry" : ""}
                     >
@@ -152,13 +152,13 @@ export default function StudentResults() {
                   <td className="py-2.5">
                     {r.report ? (
                       <div className="flex items-center gap-1.5 text-xs">
-                        <button className="font-medium text-blue-600 hover:underline" onClick={() => openReport(r)}>
+                        <button className="font-medium text-theme hover:underline" onClick={() => openReport(r)}>
                           View
                         </button>
                         <span className="text-line">·</span>
                         <a
-                          className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
-                          href={`/api/admin/students/report/${r.session_id}/pdf?token=${encodeURIComponent(getAdminToken() ?? "")}`}
+                          className="inline-flex items-center gap-1 font-medium text-theme hover:underline"
+                          href={apiUrl(`/api/admin/students/report/${r.session_id}/pdf?token=${encodeURIComponent(getAdminToken() ?? "")}`)}
                           download
                         >
                           <Download size={12} /> PDF
@@ -195,7 +195,7 @@ export default function StudentResults() {
               <button className="btn-secondary" onClick={() => printFullReport(report.data)}>
                 <Printer size={15} /> Print
               </button>
-              <a className="btn-primary" href={`/api/admin/students/report/${report.row.session_id}/pdf?token=${encodeURIComponent(getAdminToken() ?? "")}`} download>
+              <a className="btn-primary" href={apiUrl(`/api/admin/students/report/${report.row.session_id}/pdf?token=${encodeURIComponent(getAdminToken() ?? "")}`)} download>
                 <Download size={15} /> Download PDF
               </a>
             </div>
