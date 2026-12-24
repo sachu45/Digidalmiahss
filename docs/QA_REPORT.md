@@ -61,6 +61,10 @@ taps on Upload) are covered by `backend/tests/test_upload.py`.
 | 60 simultaneous students, 20 answers each without pause | 1,440 requests, 0 errors, 0 lost answers, median 752 ms |
 | Upgrade of a database written by the previous version | all existing rows unchanged |
 
+Production was checked after release with `scripts/e2e_test.py --exam` and in Chrome at
+360×740 (ACC) and 1440×900 (COM): pages, database, themes, answering, a dropped
+connection, reload, submission, score and PDF. Uploading was not repeated there.
+
 The browser test fails on sideways scrolling, controls outside the screen, touch
 targets under 44 px, console errors and failed requests. The COM exam ran with a
 4× slower processor and a 1.6 Mbit/s, 150 ms connection.
