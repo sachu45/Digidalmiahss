@@ -40,6 +40,8 @@ class Exam(Base):
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     shuffle_mode: Mapped[str] = mapped_column(String(10), default="none")  # none|questions|options|both
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | published | archived
+    # goes up whenever a question changes: names the copy phones and the CDN keep
+    content_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     paper_filename: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

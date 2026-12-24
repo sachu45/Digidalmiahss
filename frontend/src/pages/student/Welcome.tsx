@@ -1,23 +1,30 @@
 import { GraduationCap, Languages, ShieldCheck, Timer } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import ThemedPage, { LoginBanner } from "../../components/exam/ThemeBackdrop";
 import { api, ApiError, getSessionToken, setSessionToken } from "../../lib/api";
+import { loadExamInfo, read, write } from "../../lib/phoneStore";
+import { themeFor } from "../../lib/theme";
 import { EXAM_COMBOS } from "../../lib/types";
 import type { ExamInfo, SessionInfo } from "../../lib/types";
 
 export default function Welcome() {
   const navigate = useNavigate();
-  const [name, setName] = useState("");
-  const [standard, setStandard] = useState("");
-  const [section, setSection] = useState("");
+  // remembered on this phone only
+  const [me] = useState(() => read<{ name: string; standard: string; section: string }>("student"));
+  const [name, setName] = useState(me?.name ?? "");
+  const [standard, setStandard] = useState(me?.standard ?? "");
+  const [section, setSection] = useState(me?.section ?? "");
   const [examKey, setExamKey] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [info, setInfo] = useState<ExamInfo>({ available: false, combos: {}, valid_keys: [] });
+  const [info, setInfo] = useState<ExamInfo>(
+    () => read<ExamInfo>("exam_info") ?? { available: false, combos: {}, valid_keys: [] }
+  );
   const [resumable, setResumable] = useState<SessionInfo | null>(null);
 
   useEffect(() => {
-    api<ExamInfo>("/public/exam-info", { token: null })
+    loadExamInfo()
       .then(setInfo)
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load the examinations."));
     const token = getSessionToken();
@@ -61,47 +68,43 @@ export default function Welcome() {
         body: { student_name: trimmed, standard, section, exam_key: examKey },
         token: null,
       });
+      write("student", { name: trimmed, standard, section });
       setSessionToken(session.token);
-      navigate("/warning");
+      navigate("/warning", { state: session });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not start the examination.");
       setBusy(false);
     }
   }
 
+  const paper = info.combos[examKey];
+  const subject = paper ? themeFor(paper.subject_code) : null;
+  const theme = subject?.id ?? "home";
+
   return (
-    <div className="flex min-h-screen flex-col bg-white">
-      <header className="border-b border-line">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <GraduationCap size={20} />
-          </div>
-          <div>
-            <div className="text-sm font-semibold text-navy">MCQ Examination Platform</div>
-            <div className="text-xs text-muted">Online assessment</div>
-          </div>
-        </div>
-      </header>
+    <ThemedPage theme={theme} corners={false}>
+      <LoginBanner
+        theme={theme}
+        icon={subject ? <subject.Icon size={28} aria-hidden /> : <GraduationCap size={30} aria-hidden />}
+        title="Welcome to your exam"
+      >
+        {subject ? `${subject.name} · good luck!` : "Accountancy and Commerce · Online MCQ examination"}
+      </LoginBanner>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-3 py-6 sm:px-4 sm:py-10">
-        <div className="card p-5 sm:p-8">
-          <h1 className="text-2xl font-bold text-navy">Welcome to your online examination</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">
-            Enter your full name and select your class, subject and medium below.
-          </p>
-
+      <main className="relative mx-auto -mt-14 w-full max-w-xl px-3 pb-10 sm:-mt-16 sm:px-4">
+        <div className="card anim-rise border-0 p-5 shadow-xl sm:p-8">
           {resumable && (
-            <div className="mt-4 flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
+            <div className="mb-5 flex items-center justify-between rounded-lg border border-theme/30 bg-theme-soft px-4 py-3">
               <div className="text-sm text-navy">
                 You have an examination in progress as <b>{resumable.student_name}</b>.
               </div>
-              <a href="/warning" className="-my-2 inline-flex min-h-[44px] shrink-0 items-center px-3 text-sm font-semibold text-blue-700 underline">
+              <a href="/warning" className="-my-2 inline-flex min-h-[44px] shrink-0 items-center px-3 text-sm font-semibold text-theme underline">
                 Resume
               </a>
             </div>
           )}
 
-          <form onSubmit={startExam} className="mt-6" noValidate>
+          <form onSubmit={startExam} noValidate>
             <label className="label" htmlFor="name">
               Full name
             </label>
@@ -179,7 +182,7 @@ export default function Welcome() {
             </select>
 
             {examKey && info.combos[examKey] && (
-              <div className="mt-3 rounded-lg border border-line bg-slate-50 px-4 py-3 text-sm">
+              <div className="mt-3 anim-rise rounded-lg border-l-4 border-theme bg-theme-soft px-4 py-3 text-sm">
                 <div className="font-semibold text-navy">{info.combos[examKey].title}</div>
                 <div className="mt-0.5 text-xs text-muted">
                   {info.combos[examKey].question_count} questions ·{" "}
@@ -207,6 +210,6 @@ export default function Welcome() {
           </div>
         </div>
       </main>
-    </div>
+    </ThemedPage>
   );
 }

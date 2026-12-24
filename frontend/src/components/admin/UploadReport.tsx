@@ -56,7 +56,7 @@ export default function UploadReport({ result }: { result: UploadResult }) {
         </ul>
       )}
       {issues.length > PREVIEW && (
-        <button className="mt-1 min-h-[44px] text-sm font-medium text-blue-700 underline" onClick={() => setAll(!all)}>
+        <button className="mt-1 min-h-[44px] text-sm font-medium text-theme underline" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show all ${issues.length} notes`}
         </button>
       )}

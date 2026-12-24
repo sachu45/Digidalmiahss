@@ -51,14 +51,14 @@ taps on Upload) are covered by `backend/tests/test_upload.py`.
 
 | Suite | Result |
 |---|---|
-| Backend on PostgreSQL | 130 passed |
-| Backend on SQLite | 126 passed, 4 PostgreSQL-only tests skipped |
-| Frontend components (Vitest) | 21 passed |
+| Backend on PostgreSQL | 133 passed |
+| Backend on SQLite | 129 passed, 4 PostgreSQL-only tests skipped |
+| Frontend components (Vitest) | 26 passed |
 | Type check and production build | passed |
 | Chrome: 11 screen setups — 360×640, 360×740, 375×667, 390×844 (both themes), 412×915, 430×932, 740×360, 820×1180, 1440×900 (both themes) | passed |
 | Same Chrome suite against the Vercel preview deployment | passed |
-| Chrome: complete ACC exam, 250 questions, and COM exam, 220 questions, with offline periods, reload and submission while offline | passed, scores as expected |
-| 60 simultaneous students, 20 answers each without pause | 1,440 requests, 0 errors, 0 lost answers, median 752 ms |
+| Chrome: complete ACC exam, 250 questions, and COM exam, 220 questions, with offline periods, reload while offline and submission while offline | passed, scores as expected |
+| 60 simultaneous students, 20 answers each without pause | 1,441 requests, 0 errors, 0 lost answers, median 443 ms; the server sent 0.5 MB instead of 6.2 MB with the previous loading method |
 | Upgrade of a database written by the previous version | all existing rows unchanged |
 
 Production was checked after release with `scripts/e2e_test.py --exam` and in Chrome at
@@ -75,8 +75,8 @@ The project has no ESLint configuration; TypeScript and pyflakes were used.
 
 - The first selected option is final. This is an existing product rule and was kept.
 - Phones were emulated in Chrome; no physical Android device was used.
-- A reload needs a connection. An exam that is already open keeps working offline,
-  but answers that arrive after time is up are not counted.
+- An exam that has been opened once keeps working offline and can be reloaded
+  offline, but verdicts need a connection (the key stays on the server) and answers that arrive after time is up are not counted.
 - PDF reports use a Latin font: Tamil letters and ₹ do not display in them. The
   on-screen report shows them correctly.
 - Login throttling is counted per server instance.

@@ -25,6 +25,7 @@ interface Handlers {
   onDeadline: (deadline: number) => void;
 }
 
+const LAZY_MS = 20_000;
 const storageKey = (token: string) => `mcq_exam_state_pending_${token}`;
 
 /**
@@ -56,10 +57,16 @@ export class AnswerSync {
     return [...this.pending].map(([question_id, value]) => ({ question_id, ...value }));
   }
 
-  queue(questionId: number, value: PendingAnswer) {
+  /** `soon: false` lets something small (a review mark) wait for the next
+   *  answer instead of costing a request of its own. */
+  queue(questionId: number, value: PendingAnswer, soon = true) {
     this.pending.set(questionId, value);
     this.store();
-    this.flush();
+    if (soon) this.flush();
+    else if (!this.sending && !this.failures) {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(this.flush, LAZY_MS);
+    }
   }
 
   /** Send now, e.g. when the connection is back. */

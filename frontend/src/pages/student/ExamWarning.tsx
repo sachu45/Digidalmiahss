@@ -1,13 +1,15 @@
 import { ArrowLeft, Clock, FileText, Play } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import ThemedPage from "../../components/exam/ThemeBackdrop";
 import { api, ApiError, getSessionToken } from "../../lib/api";
+import { loadSitting } from "../../lib/phoneStore";
 import { themeFor } from "../../lib/theme";
 import type { SessionInfo } from "../../lib/types";
 
 export default function ExamWarning() {
   const navigate = useNavigate();
+  const passedOn = useLocation().state as SessionInfo | null; // from the start page: nothing to ask the server
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -17,6 +19,14 @@ export default function ExamWarning() {
     const token = getSessionToken();
     if (!token) {
       navigate("/", { replace: true });
+      return;
+    }
+    if (loadSitting(token)) {
+      navigate("/exam", { replace: true });
+      return;
+    }
+    if (passedOn?.token === token && !attempt) {
+      setSession(passedOn);
       return;
     }
     api<SessionInfo>(`/public/session/${token}`, { token: null })
@@ -29,7 +39,7 @@ export default function ExamWarning() {
         if (err instanceof ApiError && err.temporary) setError(err.message);
         else navigate("/", { replace: true });
       });
-  }, [navigate, attempt]);
+  }, [navigate, attempt, passedOn]);
 
   async function confirm() {
     if (!session) return;
@@ -74,7 +84,7 @@ export default function ExamWarning() {
   ];
 
   return (
-    <ThemedPage code={session.subject_code}>
+    <ThemedPage theme={themeFor(session.subject_code).id}>
       <header className="border-b-4 border-theme-mark bg-theme-deep">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-2.5">
           <button className="inline-flex min-h-[44px] items-center gap-2 rounded-lg px-2 text-sm font-medium text-white hover:bg-white/10" onClick={() => navigate("/")}>

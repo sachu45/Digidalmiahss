@@ -45,16 +45,21 @@ for key, paper in combos.items() if "--exam" in sys.argv else ():
     url = f"/api/public/session/{s['token']}"
     check("theme code", s["subject_code"] == code == ("ACC" if "accountancy" in key else "COM"), s["subject_code"])
     check("clock starts", c.post(url + "/begin").json()["remaining_seconds"] > 0)
-    r = c.get(url + "/questions")
+    state = c.get(url + "/state").json()
+    r = c.get("/api" + state["paper"])
+    check("shared paper may be cached", "immutable" in r.headers.get("cache-control", ""), r.headers.get("x-vercel-cache", ""))
+    again = c.get("/api" + state["paper"])
+    check("second phone gets the same paper", again.text == r.text, again.headers.get("x-vercel-cache", ""))
     qs = r.json()["questions"]
+    check("pages opened before this release still load", len(c.get(url + "/questions").json()["questions"]) == len(qs))
     check("all questions served", len(qs) == paper["question_count"], len(qs))
-    check("answer key not sent", "is_correct" not in r.text)
+    check("answer key not sent", "correct" not in r.json()["questions"][0] and "is_correct" not in r.text and not state["feedback"])
     odd = [q["display_number"] for q in qs if len(q["options"]) != 4 or not q["text"] or any(not o["text"] for o in q["options"])]
     check("every question has text and 4 options", not odd, f"check question(s) {odd}" if odd else "")
     batch = [{"question_id": q["id"], "option_id": q["options"][0]["id"], "marked": False} for q in qs[:3]]
     res = c.post(url + "/answers", json={"answers": batch}).json()["results"]
     check("answers stored", all(x["ok"] for x in res))
-    saved = c.get(url + "/questions").json()["saved"]
+    saved = c.get(url + "/state").json()["saved"]
     check("answers survive a reload", sum(1 for v in saved.values() if v["option_id"]) == 3)
     rep = c.post(url + "/submit", json={"answers": []}).json()["report_summary"]
     right = sum(1 for x in res if x["is_correct"])

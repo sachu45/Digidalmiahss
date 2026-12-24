@@ -167,7 +167,7 @@ export default function AnswerKey() {
             ref={fileRef}
             type="file"
             accept=".pdf,.docx,.txt,.csv"
-            className="text-sm text-ink file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-blue-600 file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-blue-700"
+            className="text-sm text-ink file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-theme file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:brightness-110"
           />
           <button className="btn-primary" onClick={uploadKey} disabled={busy}>
             <Upload size={15} /> Import key

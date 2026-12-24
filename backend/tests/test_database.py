@@ -18,10 +18,12 @@ def test_upgrade_from_previous_schema_keeps_rows(client, db):
     db.commit()
     with engine.begin() as c:
         c.execute(text("ALTER TABLE questions DROP COLUMN explanation"))
+        c.execute(text("ALTER TABLE exams DROP COLUMN content_version"))
     for _ in range(2):  # second run is a no-op
         migrations._ready = False
         migrations.ensure_schema()
     assert db.execute(text("SELECT text, explanation FROM questions")).all() == [("kept?", "")]
+    assert db.execute(text("SELECT title, content_version FROM exams")).all() == [("old", 1)]
 
 
 @pg_only

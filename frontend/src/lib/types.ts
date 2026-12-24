@@ -54,7 +54,7 @@ export interface ExamInfo {
   available: boolean;
   combos: Record<
     string,
-    { title: string; subject?: string; question_count: number; duration_minutes?: number | null }
+    { title: string; subject?: string; subject_code: SubjectCode; question_count: number; duration_minutes?: number | null }
   >;
   valid_keys: string[];
 }

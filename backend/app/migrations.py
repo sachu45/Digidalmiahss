@@ -15,6 +15,7 @@ log = logging.getLogger("uvicorn.error")
 
 _COLUMNS = [
     ("exams", "shuffle_mode", "VARCHAR(10) NOT NULL DEFAULT 'none'"),
+    ("exams", "content_version", "INTEGER NOT NULL DEFAULT 1"),
     ("exam_sessions", "question_order", "JSON"),
     ("questions", "explanation", "TEXT NOT NULL DEFAULT ''"),
 ]

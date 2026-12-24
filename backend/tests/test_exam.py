@@ -166,6 +166,57 @@ def test_markup_in_questions_does_not_break_the_pdf(admin, client):
     assert client.get(s.base + "/report/pdf").status_code == 200
 
 
+# ------------------------------------------------------- work done by the phone
+
+
+def test_state_and_shared_paper_replace_the_big_download(admin, client):
+    exam, key = publish(admin, 220)
+    a, b = Student(client), Student(client, name="Second")
+    a.begin()
+    b.begin()
+    state = client.get(a.base + "/state").json()
+    assert state["paper"] == client.get(b.base + "/state").json()["paper"]  # one copy for the whole class
+    assert state["feedback"] == {} and state["shuffle_options"] is True and sorted(state["question_order"]) != state["question_order"]
+    r = client.get("/api" + state["paper"])
+    assert "s-maxage" in r.headers["cache-control"] and "immutable" in r.headers["cache-control"]
+    assert "is_correct" not in r.text and "explanation" not in r.text and "correct" not in r.text
+    paper = r.json()["questions"]
+    old = {q["id"]: q for q in a.paper()["questions"]}
+    assert {q["id"] for q in paper} == set(old) == set(state["question_order"]) and len(paper) == 220
+    assert all({o["id"]: o["text"] for o in q["options"]} == {o["id"]: o["text"] for o in old[q["id"]]["options"]} for q in paper)
+
+    q = paper[2]  # item 3 has an explanation
+    a.answer(q, "a")
+    a.answer(paper[5], None, marked=True)
+    state = client.get(a.base + "/state").json()
+    right = next(o["id"] for o in q["options"] if o["label"] == key[q["text"]])
+    assert state["feedback"] == {str(q["id"]): {"correct_option_id": right, "explanation": "Because rule 3 applies."}}
+    assert state["saved"][str(paper[5]["id"])] == {"option_id": None, "marked": True}
+
+
+def test_paper_address_cannot_be_guessed_and_changes_with_the_text(admin, client):
+    exam, _ = publish(admin)
+    s = Student(client)
+    path = client.get(s.base + "/state").json()["paper"]
+    assert client.get(f"/api/public/paper/{exam}/1-{'0' * 32}").status_code == 404
+    q = admin.questions(exam)[0]
+    body = {"text": "Corrected", "options": [{"label": o["label"], "text": o["text"]} for o in q["options"]], "correct_label": "a"}
+    admin.put(f"/questions/{q['id']}", json=body)
+    gone = client.get("/api" + path)
+    assert gone.status_code == 404 and "immutable" not in gone.headers.get("cache-control", "")
+    new = client.get(s.base + "/state").json()["paper"]
+    assert new != path and client.get("/api" + new).json()["questions"][0]["text"] == "Corrected"
+
+
+def test_state_after_time_is_over(admin, client):
+    publish(admin)
+    s = Student(client)
+    s.begin()
+    expire(s)
+    state = client.get(s.base + "/state").json()
+    assert state["session"]["status"] == "submitted" and "paper" not in state
+
+
 # ------------------------------------------------------------ administration
 
 

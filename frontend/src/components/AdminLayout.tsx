@@ -1,11 +1,13 @@
 import { LayoutDashboard, LogOut } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import ThemedPage from "./exam/ThemeBackdrop";
 import { api, getAdminToken } from "../lib/api";
 import {
   Activity,
   FileText,
   KeyRound,
+  Scale,
   Settings,
   Users,
 } from "lucide-react";
@@ -54,12 +56,12 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     exact ? location.pathname === to : location.pathname.startsWith(to);
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-line bg-white">
+    <ThemedPage theme="admin">
+      <header className="sticky top-0 z-30 border-b-4 border-theme-mark bg-theme-deep text-white print-hide">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
             <button
-              className="rounded-md border border-line p-1.5 text-ink lg:hidden"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/30 lg:hidden"
               onClick={() => setOpen(!open)}
               aria-label="Toggle menu"
             >
@@ -67,17 +69,17 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 <path d="M3 6h18M3 12h18M3 18h18" />
               </svg>
             </button>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-sm font-bold text-white">
-              M
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-theme text-white ring-1 ring-white/25">
+              <Scale size={18} aria-hidden />
             </div>
             <div>
-              <div className="text-sm font-semibold text-navy">MCQ Examination Platform</div>
-              <div className="text-xs text-muted">Admin Console</div>
+              <div className="text-sm font-semibold">MCQ Examination Platform</div>
+              <div className="text-xs text-white/75">Admin Console</div>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-muted sm:block">{username && `Signed in as ${username}`}</span>
-            <button className="btn-secondary !px-3 !py-2" onClick={logout} title="Log out">
+            <span className="hidden text-sm text-white/80 sm:block">{username && `Signed in as ${username}`}</span>
+            <button className="inline-flex min-h-[44px] items-center gap-2 rounded-lg px-3 text-sm font-medium text-white hover:bg-white/10" onClick={logout} title="Log out">
               <LogOut size={15} />
               <span className="hidden sm:inline">Log out</span>
             </button>
@@ -87,7 +89,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
       <div className="mx-auto flex max-w-7xl gap-6 px-4 py-6">
         <aside
-          className={`${open ? "block" : "hidden"} fixed inset-x-4 top-16 z-40 rounded-xl border border-line bg-white p-2 shadow-lg lg:static lg:block lg:w-56 lg:shrink-0 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none`}
+          className={`${open ? "block" : "hidden"} fixed inset-x-4 top-[4.75rem] z-40 rounded-xl border border-line bg-white p-2 shadow-lg lg:block lg:w-56 lg:shrink-0 lg:sticky lg:top-24 lg:self-start lg:shadow-card`}
         >
           <nav className="space-y-1">
             {NAV.map((item) => {
@@ -99,8 +101,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                     navigate(item.to);
                     setOpen(false);
                   }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                    active ? "bg-blue-600 text-white" : "text-ink hover:bg-slate-100"
+                  className={`flex w-full min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                    active ? "bg-theme text-white" : "text-ink hover:bg-theme-soft"
                   }`}
                 >
                   {item.icon}
@@ -112,6 +114,6 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         </aside>
         <main className="min-w-0 flex-1">{children}</main>
       </div>
-    </div>
+    </ThemedPage>
   );
 }

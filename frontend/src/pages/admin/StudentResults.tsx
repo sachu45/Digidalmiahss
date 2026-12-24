@@ -142,7 +142,7 @@ export default function StudentResults() {
                   <td className="py-2.5 pr-2">
                     <span
                       className={`badge ${
-                        r.status === "submitted" ? "bg-green-50 text-green-700" : "bg-blue-50 text-blue-700"
+                        r.status === "submitted" ? "bg-green-50 text-green-700" : "bg-theme-soft text-theme"
                       }`}
                       title={r.auto_submitted ? "Auto-submitted on timer expiry" : ""}
                     >
@@ -152,12 +152,12 @@ export default function StudentResults() {
                   <td className="py-2.5">
                     {r.report ? (
                       <div className="flex items-center gap-1.5 text-xs">
-                        <button className="font-medium text-blue-600 hover:underline" onClick={() => openReport(r)}>
+                        <button className="font-medium text-theme hover:underline" onClick={() => openReport(r)}>
                           View
                         </button>
                         <span className="text-line">·</span>
                         <a
-                          className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+                          className="inline-flex items-center gap-1 font-medium text-theme hover:underline"
                           href={apiUrl(`/api/admin/students/report/${r.session_id}/pdf?token=${encodeURIComponent(getAdminToken() ?? "")}`)}
                           download
                         >

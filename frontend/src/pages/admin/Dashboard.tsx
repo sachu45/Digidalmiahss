@@ -69,12 +69,12 @@ export default function Dashboard() {
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {statCards.map((c) => (
-          <div key={c.label} className="card p-4">
+          <div key={c.label} className="card border-l-4 border-l-theme p-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-muted">{c.label}</span>
-              <span className="text-muted">{c.icon}</span>
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-theme-soft text-theme">{c.icon}</span>
             </div>
-            <div className="mt-2 text-2xl font-bold text-navy">{c.value}</div>
+            <div className="mt-1 text-2xl font-bold tabular-nums text-theme-deep">{c.value}</div>
           </div>
         ))}
       </div>
@@ -82,7 +82,7 @@ export default function Dashboard() {
       <div className="card mt-5 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-navy">Question papers (all languages &amp; classes)</h2>
-          <button className="text-xs font-medium text-blue-600 hover:underline" onClick={() => navigate("/admin/questions")}>
+          <button className="text-xs font-medium text-theme hover:underline" onClick={() => navigate("/admin/questions")}>
             Upload new paper
           </button>
         </div>
@@ -190,7 +190,7 @@ export default function Dashboard() {
       <div className="card mt-5 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-navy">Recent students</h2>
-          <button className="text-xs font-medium text-blue-600 hover:underline" onClick={() => navigate("/admin/results")}>
+          <button className="text-xs font-medium text-theme hover:underline" onClick={() => navigate("/admin/results")}>
             View all
           </button>
         </div>
@@ -216,7 +216,7 @@ export default function Dashboard() {
                   <td className="py-2">
                     <span
                       className={`badge ${
-                        s.status === "submitted" ? "bg-green-50 text-green-700" : "bg-blue-50 text-blue-700"
+                        s.status === "submitted" ? "bg-green-50 text-green-700" : "bg-theme-soft text-theme"
                       }`}
                     >
                       {s.status}

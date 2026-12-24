@@ -359,7 +359,7 @@ export default function Questions() {
             </button>
           </div>
           <div className="mt-3 flex flex-wrap gap-2 text-xs">
-            <span className="badge bg-blue-50 text-blue-700">Questions: {data.total}</span>
+            <span className="badge bg-theme-soft text-theme">Questions: {data.total}</span>
             {data.missing_keys > 0 && (
               <span className="badge bg-red-50 text-red-700">Missing answer key: {data.missing_keys}</span>
             )}
@@ -468,7 +468,7 @@ export default function Questions() {
                       name="correct_label"
                       checked={editQ.correct_label === o.label}
                       onChange={() => setEditQ({ ...editQ, correct_label: o.label })}
-                      className="h-4 w-4 accent-blue-600"
+                      className="h-4 w-4 accent-theme"
                     />
                     <span className="w-5 text-sm font-semibold text-navy">{o.label.toUpperCase()}</span>
                     <input

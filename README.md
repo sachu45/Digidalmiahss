@@ -112,6 +112,21 @@ the database and take priority over the environment.
 4. Submit → deterministic evaluation → completion screen → permanent report
    (student info, summary, question analysis, insights) with PDF and print.
 
+## What the phone does, and what the server keeps
+
+| On the student's phone | On the server |
+|---|---|
+| The app itself (`frontend/public/sw.js`): opens and reloads without a connection | The clock and the deadline |
+| The paper, downloaded once from the CDN (`/api/public/paper/...`, no answers in it) | The answer key: checking each answer |
+| Order of the options, timer display, question list, place in the exam | The final score and the stored report |
+| Answers, marks and verdicts so far; unsent answers are re-sent automatically | One small reply (`/state`) when the exam is opened again |
+| Name, standard and section for the next exam; the last report | |
+
+The key is deliberately not sent to the phone: anybody could read it there. The
+address of a paper contains a signature and changes whenever a question is
+edited (`exams.content_version`), so nobody keeps an outdated copy. The browser
+side lives in `frontend/src/lib/phoneStore.ts` and `answerSync.ts`.
+
 ## Key guarantees
 
 - **Scoring never uses AI.** Correctness is decided exclusively by the stored

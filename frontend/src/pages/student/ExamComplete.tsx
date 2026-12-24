@@ -2,7 +2,9 @@ import { CheckCircle2, ClipboardList, Download } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import ThemedPage from "../../components/exam/ThemeBackdrop";
-import { api, ApiError, apiUrl, formatDuration, getSessionToken } from "../../lib/api";
+import { ApiError, apiUrl, formatDuration, getSessionToken } from "../../lib/api";
+import { loadReport } from "../../lib/phoneStore";
+import { themeFor } from "../../lib/theme";
 import type { ReportSummary } from "../../lib/types";
 
 export default function ExamComplete() {
@@ -18,7 +20,7 @@ export default function ExamComplete() {
       navigate("/", { replace: true });
       return;
     }
-    api<ReportSummary>(`/public/session/${token}/report`, { token: null })
+    loadReport(token)
       .then(setSummary)
       .catch((err) => {
         if (err instanceof ApiError && err.status === 404) navigate("/", { replace: true });
@@ -54,11 +56,11 @@ export default function ExamComplete() {
   ];
 
   return (
-    <ThemedPage code={summary.subject_code}>
+    <ThemedPage theme={themeFor(summary.subject_code).id}>
       <div className="h-2 border-b-4 border-theme-mark bg-theme-deep" />
       <main className="mx-auto w-full max-w-2xl px-3 py-8 sm:px-4 sm:py-12">
         <div className="text-center">
-          <CheckCircle2 className="mx-auto text-green-600" size={48} />
+          <CheckCircle2 className="anim-pop mx-auto text-green-600" size={56} />
           <h1 className="mt-4 text-2xl font-bold text-navy">Examination submitted</h1>
           <p className="mt-2 text-sm text-muted">
             {auto

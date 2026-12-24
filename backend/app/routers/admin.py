@@ -827,8 +827,14 @@ def create_question(
     db.add(q)
     db.flush()
     _apply_options(db, q, payload.options, payload.correct_label)
+    _content_changed(db, exam_id)
     db.commit()
     return {"ok": True, "id": q.id}
+
+
+def _content_changed(db: Session, exam_id: int) -> None:
+    """Give the paper a new address, so no phone or CDN keeps the old text."""
+    db.query(Exam).filter(Exam.id == exam_id).update({Exam.content_version: Exam.content_version + 1})
 
 
 def _apply_options(db: Session, q: Question, options: list, correct_label: str) -> None:
@@ -872,6 +878,7 @@ def update_question(
     if payload.display_number:
         question.display_number = payload.display_number.strip()
     _apply_options(db, question, payload.options, payload.correct_label)
+    _content_changed(db, question.exam_id)
     db.commit()
     return {"ok": True}
 
@@ -889,6 +896,7 @@ def delete_question(question_id: int, db: Session = Depends(get_db), username: s
     db.query(AnswerKeyEntry).filter(AnswerKeyEntry.matched_question_id == question_id).update(
         {AnswerKeyEntry.matched_question_id: None}
     )
+    _content_changed(db, question.exam_id)
     db.delete(question)
     db.commit()
     return {"ok": True}

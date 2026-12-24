@@ -1,6 +1,8 @@
 import { CheckCircle2, CloudOff, Flag, Info, Lock, XCircle } from "lucide-react";
 import { useEffect, useRef } from "react";
+import type { ThemeId } from "../../lib/theme";
 import type { ExamQuestion } from "../../lib/types";
+import AnswerBurst from "./AnswerBurst";
 
 export interface Feedback {
   correct_option_id: number | null;
@@ -17,6 +19,9 @@ interface Props {
   /** Present once the server has checked the answer. */
   feedback?: Feedback;
   offline: boolean;
+  theme: ThemeId;
+  /** The verdict has just arrived: play the animation. Never on a revisit. */
+  fresh: boolean;
   onPick: (optionId: number) => void;
   onToggleMark: () => void;
 }
@@ -37,7 +42,7 @@ export default function QuestionCard(p: Props) {
   const paperNumber = q.display_number && q.display_number !== String(p.number) ? q.display_number : "";
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-card" aria-label={`Question ${p.number} of ${p.total}`}>
+    <section key={q.id} className="anim-fade rounded-2xl border border-slate-200 bg-white shadow-card" aria-label={`Question ${p.number} of ${p.total}`}>
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 py-1.5 pl-4 pr-1.5 sm:pl-6 sm:pr-3">
         <h2 ref={heading} tabIndex={-1} className="flex flex-wrap items-baseline gap-x-2 outline-none">
           <span className="text-base font-bold text-theme-deep">Question {p.number}</span>
@@ -89,14 +94,17 @@ export default function QuestionCard(p: Props) {
                 onClick={() => p.onPick(o.id)}
                 aria-pressed={isSelected}
                 aria-disabled={answered && !isSelected}
-                className={`flex min-h-[52px] w-full items-center gap-3 rounded-xl border-2 px-3 py-3 text-left text-base leading-normal text-slate-900 sm:px-4 ${look}`}
+                className={`${
+                  !p.fresh ? "" : isCorrect ? (right ? "anim-right" : "anim-reveal") : isSelected && correct ? "anim-wrong" : ""
+                } relative flex min-h-[52px] w-full items-center gap-3 rounded-xl border-2 px-3 py-3 text-left text-base leading-normal text-slate-900 sm:px-4 ${look}`}
               >
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-sm font-bold ${badge}`}>
                   {o.label.toUpperCase()}
                 </span>
+                {p.fresh && right && isSelected && <AnswerBurst theme={p.theme} marks={q.marks} />}
                 <span className="min-w-0 flex-1 break-words">{o.text}</span>
-                {isCorrect && <CheckCircle2 size={22} className="shrink-0 text-green-700" aria-label="Correct answer" />}
-                {isSelected && correct && !right && <XCircle size={22} className="shrink-0 text-red-600" aria-label="Wrong" />}
+                {isCorrect && <CheckCircle2 size={22} className={`shrink-0 text-green-700 ${p.fresh ? "anim-pop" : ""}`} aria-label="Correct answer" />}
+                {isSelected && correct && !right && <XCircle size={22} className={`shrink-0 text-red-600 ${p.fresh ? "anim-pop" : ""}`} aria-label="Wrong" />}
               </button>
             );
           })}
@@ -105,7 +113,8 @@ export default function QuestionCard(p: Props) {
         <div aria-live="polite" lang="en">
           {answered && (
             <div
-              className={`mt-4 rounded-xl px-4 py-3 text-[15px] ${
+              key={correct ? "verdict" : "waiting"}
+              className={`mt-4 rounded-xl px-4 py-3 text-[15px] ${p.fresh ? "anim-rise" : ""} ${
                 !correct ? "bg-slate-100 text-slate-800" : right ? "bg-green-50 text-green-900" : "bg-red-50 text-red-900"
               }`}
             >

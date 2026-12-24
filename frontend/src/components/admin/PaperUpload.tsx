@@ -129,8 +129,8 @@ export default function PaperUpload({ onSaved, children }: { onSaved: (examId?: 
           </div>
         </div>
 
-        <label className="mt-3 flex min-h-[64px] cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-slate-300 px-4 py-3 focus-within:border-blue-600 hover:bg-slate-50">
-          <FileUp size={24} className="shrink-0 text-blue-600" aria-hidden />
+        <label className="mt-3 flex min-h-[64px] cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-slate-300 px-4 py-3 focus-within:border-theme hover:bg-slate-50">
+          <FileUp size={24} className="shrink-0 text-theme" aria-hidden />
           <span className="min-w-0 text-sm">
             <b className="block break-all text-navy">{file ? file.name : "Choose file"}</b>
             <span className="text-xs text-muted">
@@ -178,7 +178,7 @@ export default function PaperUpload({ onSaved, children }: { onSaved: (examId?: 
           </p>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
             <div
-              className={`h-2 rounded-full bg-blue-600 transition-[width] ${phase.name === "saving" ? "animate-pulse" : ""}`}
+              className={`h-2 rounded-full bg-theme transition-[width] ${phase.name === "saving" ? "animate-pulse" : ""}`}
               style={{ width: phase.name === "sending" ? `${phase.percent}%` : "100%" }}
             />
           </div>

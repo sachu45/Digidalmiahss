@@ -4,17 +4,19 @@ Flow: register (name + one of 8 class/subject-language combos) -> warning page
 -> confirm (starts the timer) -> exam with ALL questions of that paper and
 instant correct/incorrect feedback -> submit -> report."""
 import hashlib
+import hmac
 import random
 import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session, joinedload
 
-from ..models import Exam, ExamSession, Question, StudentAnswer, StudentReport, iso_z, utcnow
+from ..models import Exam, ExamSession, Question, QuestionOption, StudentAnswer, StudentReport, iso_z, utcnow
 from ..schemas import AnswerIn, AnswersIn, SessionCreateIn, VALID_COMBOS
+from ..config import SECRET_KEY
 from ..db import get_db
 from ..services import scoring
 from ..services.report_pdf import build_report_pdf
@@ -88,8 +90,10 @@ def _auto_submit_if_expired(db: Session, session: ExamSession) -> bool:
 
 
 @router.get("/exam-info")
-def exam_info(db: Session = Depends(get_db)):
+def exam_info(response: Response, db: Session = Depends(get_db)):
     """All published papers grouped by the 8 class/subject-language combos."""
+    # a whole class opening the page at once costs one database query
+    response.headers["Cache-Control"] = "public, max-age=0, s-maxage=10"
     # newest first, so the paper described here is the one _published_exam serves
     exams = (
         db.query(Exam).filter(Exam.status == "published").order_by(Exam.published_at.desc(), Exam.id.desc()).all()
@@ -252,6 +256,77 @@ def get_questions(token: str, db: Session = Depends(get_db)):
         "started_at": iso_z(session.started_at),
         "expires_at": iso_z(session.expires_at),
         "remaining_seconds": _remaining(session),
+    }
+
+
+def _paper_key(exam: Exam) -> str:
+    """Version plus signature. The address of a paper cannot be guessed; a
+    student learns it only once their own clock is running."""
+    signature = hmac.new(SECRET_KEY.encode(), f"paper:{exam.id}:{exam.content_version}".encode(), hashlib.sha256)
+    return f"{exam.content_version}-{signature.hexdigest()[:32]}"
+
+
+@router.get("/paper/{exam_id}/{key}")
+def get_paper(exam_id: int, key: str, response: Response, db: Session = Depends(get_db)):
+    """The questions of a paper, the same for every student and without any hint
+    of the correct options. The content behind one address never changes, so the
+    CDN answers for the whole class and each phone downloads it once."""
+    exam = db.get(Exam, exam_id)
+    if not exam or not hmac.compare_digest(key.encode(), _paper_key(exam).encode()):
+        raise HTTPException(status_code=404, detail="This paper has changed. Please reload.")
+    questions = (
+        db.query(Question)
+        .options(joinedload(Question.options))
+        .filter(Question.exam_id == exam_id)
+        .order_by(Question.order_index, Question.id)
+        .all()
+    )
+    response.headers["Cache-Control"] = "public, max-age=604800, s-maxage=604800, immutable"
+    return {
+        "questions": [
+            {
+                "id": q.id,
+                "display_number": q.display_number,
+                "text": q.text,
+                "topic": q.topic or "",
+                "marks": q.marks,
+                "options": [{"id": o.id, "label": o.label, "text": o.text} for o in q.options],
+            }
+            for q in questions
+        ]
+    }
+
+
+@router.get("/session/{token}/state")
+def get_state(token: str, db: Session = Depends(get_db)):
+    """Everything about one student's sitting except the questions themselves:
+    small, and the only thing a phone asks for when the exam is reloaded."""
+    session = get_session_or_404(db, token)
+    expired = _auto_submit_if_expired(db, session)
+    if not expired and session.status != "submitted" and not session.started_at:
+        _start(db, session)  # safety net — begin was skipped
+    info = serialize_session(db, session)
+    if session.status == "submitted":
+        return {"session": info}
+    answered = [a.question_id for a in session.answers if a.option_id is not None]
+    checked = (
+        db.query(Question.id, Question.explanation, QuestionOption.id)
+        .outerjoin(QuestionOption, and_(QuestionOption.question_id == Question.id, QuestionOption.is_correct.is_(True)))
+        .filter(Question.id.in_(answered))
+        .all()
+        if answered
+        else []
+    )
+    exam = session.exam
+    return {
+        "session": info,
+        "paper": f"/public/paper/{exam.id}/{_paper_key(exam)}",
+        "question_order": session.question_order,
+        "shuffle_options": exam.shuffle_mode in {"options", "both"},
+        "saved": {a.question_id: {"option_id": a.option_id, "marked": a.marked} for a in session.answers},
+        # only for answered (and thereby locked) questions
+        "feedback": {qid: {"correct_option_id": oid, "explanation": why or ""} for qid, why, oid in checked},
+        "remaining_seconds": info["remaining_seconds"],
     }
 
 
@@ -434,5 +509,8 @@ def report_pdf(token: str, db: Session = Depends(get_db)):
     return Response(
         content=pdf,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="report_{safe_name}.pdf"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="report_{safe_name}.pdf"',
+            "Cache-Control": "private, max-age=3600",  # a second tap reuses the phone's copy
+        },
     )

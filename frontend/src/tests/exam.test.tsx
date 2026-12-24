@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import ExamTimer from "../components/exam/ExamTimer";
+import { arrange } from "../lib/phoneStore";
 import Exam from "../pages/student/Exam";
 
 const TOTAL = 220;
@@ -12,6 +13,7 @@ let server: {
   saved: Record<number, { option_id: number | null; marked: boolean }>;
   submitted: number;
   remaining: number;
+  calls: string[];
 };
 
 /** In-memory stand-in for the API. The right option is always (B). */
@@ -33,25 +35,29 @@ async function fakeFetch(url: string, init?: RequestInit) {
     server.submitted += 1;
     return reply({ status: "submitted" });
   }
-  if (url.endsWith("/questions"))
+  server.calls.push(url.replace(/^.*\/public/, ""));
+  if (url.includes("/paper/"))
     return reply({
-      remaining_seconds: server.remaining,
-      saved: server.saved,
       questions: Array.from({ length: TOTAL }, (_, i) => ({
         id: i + 1,
         display_number: String(i + 1),
         text: `Question text ${i + 1}`,
         topic: "",
         marks: 1,
-        options: ["a", "b", "c", "d"].map((label, k) => ({
-          id: (i + 1) * 10 + k + 1,
-          label,
-          text: `Option ${label}${i + 1}`,
-          ...(server.saved[i + 1]?.option_id ? { is_correct: k === 1 } : {}),
-        })),
+        options: ["a", "b", "c", "d"].map((label, k) => ({ id: (i + 1) * 10 + k + 1, label, text: `Option ${label}${i + 1}` })),
       })),
     });
-  return reply({ status: "active", exam_title: "Paper", class_subject: "12th-x", language: "english", student_name: "P", subject_code: server.subject, auto_submitted: false, remaining_seconds: server.remaining });
+  const session = { token: "tok", status: "active", exam_title: "Paper", class_subject: "12th-x", language: "english", student_name: "P", subject_code: server.subject, auto_submitted: false, remaining_seconds: server.remaining };
+  if (!url.endsWith("/state")) return reply(session);
+  return reply({
+    session,
+    paper: "/public/paper/1/1-key",
+    question_order: null,
+    shuffle_options: false,
+    saved: server.saved,
+    feedback: Object.fromEntries(Object.entries(server.saved).filter(([, a]) => a.option_id).map(([id]) => [id, { correct_option_id: Number(id) * 10 + 2 }])),
+    remaining_seconds: server.remaining,
+  });
 }
 
 function Where() {
@@ -74,7 +80,7 @@ const option = (text: string) => screen.getByRole("button", { name: new RegExp(t
 const submitButton = () => screen.getAllByRole("button", { name: "Submit exam" })[0];
 
 beforeEach(() => {
-  server = { subject: "COM", online: true, saved: {}, submitted: 0, remaining: 1800 };
+  server = { subject: "COM", online: true, saved: {}, submitted: 0, remaining: 1800, calls: [] };
   localStorage.clear();
   localStorage.setItem("mcq_session_token", "tok");
   vi.stubGlobal("fetch", fakeFetch);
@@ -151,6 +157,80 @@ test("answers given offline are kept and travel with the submission", async () =
   await waitFor(() => expect(server.submitted).toBe(1));
   expect(server.saved[1].option_id).toBe(11);
   expect(Object.keys(localStorage)).toEqual(["mcq_session_token"]);
+});
+
+test("a reload without a connection continues from the phone", async () => {
+  const first = open();
+  await screen.findByText("Question text 1");
+  await userEvent.click(option("Option b1"));
+  await screen.findByText("Correct answer!");
+  await userEvent.click(screen.getByRole("button", { name: "Next question" }));
+  server.online = false;
+  await userEvent.click(option("Option a2"));
+  first.unmount();
+
+  open();
+  await screen.findByText("Question text 2");
+  expect(option("Option a2").getAttribute("aria-pressed")).toBe("true");
+  await screen.findByText(/1 answer is kept on this phone/);
+  await userEvent.click(screen.getByRole("button", { name: "Previous question" }));
+  screen.getByText("Correct answer!");
+});
+
+test("the paper is downloaded once, however often the page is reloaded", async () => {
+  for (let i = 0; i < 3; i += 1) {
+    const page = open();
+    await screen.findByText("Question text 1");
+    await waitFor(() => expect(server.calls.filter((u) => u.endsWith("/state"))).toHaveLength(i + 1));
+    page.unmount();
+  }
+  expect(server.calls.filter((u) => u.includes("/paper/"))).toHaveLength(1);
+});
+
+test("animations play for a new verdict only", async () => {
+  const { container } = open();
+  await screen.findByText("Question text 1");
+  await userEvent.click(option("Option b1"));
+  await screen.findByTestId("burst");
+  expect(option("Option b1").className).toContain("anim-right");
+  await userEvent.click(screen.getByRole("button", { name: "Next question" }));
+  await userEvent.click(option("Option d2"));
+  await screen.findByText(/Incorrect/);
+  expect(option("Option d2").className).toContain("anim-wrong");
+  expect(option("Option b2").className).toContain("anim-reveal");
+  expect(screen.queryByTestId("burst")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Previous question" }));
+  screen.getByText("Correct answer!");
+  expect(container.querySelector(".anim-right, .anim-wrong, .anim-reveal, [data-testid=burst]")).toBeNull();
+});
+
+test("a review mark waits for the next answer instead of costing a request", async () => {
+  open();
+  await screen.findByText("Question text 1");
+  await userEvent.click(screen.getByRole("button", { name: /^Mark\s*for review/ }));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(server.saved[1]).toBeUndefined();
+  await userEvent.click(option("Option b1"));
+  await screen.findByText("Correct answer!");
+  expect(server.saved[1]).toEqual({ option_id: 12, marked: true });
+});
+
+test("each phone shuffles by itself, always the same way", () => {
+  const paper = Array.from({ length: 200 }, (_, i) => ({
+    id: i + 1, display_number: "", text: "", topic: "", marks: 1,
+    options: ["a", "b", "c", "d"].map((label, k) => ({ id: i * 10 + k, label, text: label })),
+  }));
+  const order = paper.map((q) => q.id).reverse();
+  const one = arrange(paper, "one", order, true);
+  expect(one.map((q) => q.id)).toEqual(order);
+  expect(arrange(paper, "one", order, true)).toEqual(one);
+  expect(arrange(paper, "two", order, true)).not.toEqual(one);
+  // every option is about equally often on top
+  for (const label of ["a", "b", "c", "d"]) {
+    const top = one.filter((q) => q.options[0].label === label).length;
+    expect(top).toBeGreaterThan(25);
+    expect(top).toBeLessThan(80);
+  }
 });
 
 test("time running out submits without asking", async () => {

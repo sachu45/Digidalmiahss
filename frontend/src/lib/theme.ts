@@ -1,9 +1,12 @@
 import { Calculator, Globe2, type LucideIcon } from "lucide-react";
 import type { SubjectCode } from "./types";
 
+/** Value of the `data-theme` attribute; the colours live in index.css.
+ *  "home" and "admin" combine both subjects. */
+export type ThemeId = "acc" | "com" | "home" | "admin";
+
 export interface ExamThemeInfo {
-  /** Value of the `data-theme` attribute; the colours live in index.css. */
-  id: "acc" | "com";
+  id: ThemeId;
   name: string;
   Icon: LucideIcon;
 }

@@ -2,25 +2,21 @@ import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, C
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import ExamTimer from "../../components/exam/ExamTimer";
-import QuestionCard, { type Feedback } from "../../components/exam/QuestionCard";
+import QuestionCard from "../../components/exam/QuestionCard";
 import QuestionPalette from "../../components/exam/QuestionPalette";
 import ThemedPage from "../../components/exam/ThemeBackdrop";
 import Sheet from "../../components/Sheet";
 import { AnswerSync, type AnswerResult, type SyncState } from "../../lib/answerSync";
 import { api, ApiError, getSessionToken } from "../../lib/api";
+import { arrange, forgetSitting, loadPaper, loadSitting, write, type Checked, type ServerState, type Sitting } from "../../lib/phoneStore";
 import { themeFor } from "../../lib/theme";
 import type { ExamQuestion, SessionInfo } from "../../lib/types";
 
 const indexKey = (token: string) => `mcq_exam_state_idx_${token}`;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-interface PaperResponse {
-  expired?: boolean;
-  submitted?: boolean;
-  questions: ExamQuestion[];
-  saved: Record<number, { option_id: number | null; marked: boolean }>;
-  remaining_seconds: number | null;
-}
+const RETRY_MS = 15_000;
+const RESYNC_MS = 60_000;
 
 type Open = "" | "palette" | "submit" | "leave";
 
@@ -31,7 +27,7 @@ export default function Exam() {
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<number, number | null>>({});
   const [marked, setMarked] = useState<Record<number, boolean>>({});
-  const [feedback, setFeedback] = useState<Record<number, Feedback>>({});
+  const [feedback, setFeedback] = useState<Record<number, Checked>>({});
   const [index, setIndex] = useState(0);
   const [deadline, setDeadline] = useState<number | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -40,6 +36,13 @@ export default function Exam() {
   const [open, setOpen] = useState<Open>("");
   const [sync, setSync] = useState<{ state: SyncState; waiting: number }>({ state: "saved", waiting: 0 });
   const [submit, setSubmit] = useState<{ busy: boolean; auto: boolean; error: string }>({ busy: false, auto: false, error: "" });
+  // question whose verdict should be animated
+  const [fresh, setFresh] = useState<number | null>(null);
+  const lastPick = useRef<number | null>(null);
+  // answered or marked since this page was opened: newer than any server reply
+  const touched = useRef(new Set<number>());
+  const meta = useRef<Pick<Sitting, "paper" | "order" | "shuffleOptions"> | null>(null);
+  const lastContact = useRef(0);
   const queue = useRef<AnswerSync | null>(null);
   const submitting = useRef(false);
   const leaving = useRef(false);
@@ -49,15 +52,17 @@ export default function Exam() {
       leaving.current = true;
       queue.current?.stop(true);
       if (token) localStorage.removeItem(indexKey(token));
+      forgetSitting();
       navigate(auto ? "/complete?auto=1" : "/complete", { replace: true });
     },
     [navigate, token]
   );
 
   const applyResults = useCallback((results: AnswerResult[]) => {
-    const checked: Record<number, Feedback> = {};
+    const checked: Record<number, Checked> = {};
     for (const r of results) {
       if (r.ok && r.option_id != null) {
+        if (r.question_id === lastPick.current) setFresh(r.question_id);
         checked[r.question_id] = { correct_option_id: r.correct_option_id ?? null, explanation: r.explanation };
       } else if (!r.ok && r.option_id != null) {
         // answered earlier on another device: the first answer stands
@@ -77,57 +82,87 @@ export default function Exam() {
       return;
     }
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout>;
+    const sender = new AnswerSync(token, {
+      onResults: applyResults,
+      onState: (state, waiting) => setSync({ state, waiting }),
+      onClosed: () => finish(false),
+      onDeadline: (at) => {
+        lastContact.current = Date.now();
+        setDeadline(at);
+      },
+    });
+    queue.current = sender;
+    const unsent = sender.waiting();
+
+    const show = (sitting: Omit<Sitting, "token">, paper: ExamQuestion[]) => {
+      const mine = touched.current;
+      setAnswers((now) => {
+        const next = { ...sitting.answers };
+        for (const p of unsent) next[p.question_id] ??= p.option_id;
+        for (const id of mine) next[id] = now[id] ?? next[id] ?? null;
+        return next;
+      });
+      setMarked((now) => {
+        const next = { ...sitting.marked };
+        for (const p of unsent) next[p.question_id] = p.marked;
+        for (const id of mine) next[id] = now[id];
+        return next;
+      });
+      setFeedback((now) => ({ ...sitting.feedback, ...now }));
+      meta.current = { paper: sitting.paper, order: sitting.order, shuffleOptions: sitting.shuffleOptions };
+      setQuestions(arrange(paper, token, sitting.order, sitting.shuffleOptions));
+      setIndex((now) => Math.min(Math.max(0, now), Math.max(0, paper.length - 1)));
+      setDeadline(sitting.deadline);
+      setSession(sitting.session);
+      setLoadError("");
+    };
+
+    // 1. what this phone already has: on screen at once, even without a signal
+    const kept = loadSitting(token);
+    setIndex(Number(localStorage.getItem(indexKey(token))) || 0);
+    if (kept) show(kept.sitting, kept.questions);
+
+    // 2. what the server knows: small, and the paper only if it is new here
     (async () => {
       try {
-        const s = await api<SessionInfo>(`/public/session/${token}`, { token: null });
-        if (cancelled) return;
-        if (s.status === "submitted") return finish(s.auto_submitted);
         const askedAt = Date.now();
-        const data = await api<PaperResponse>(`/public/session/${token}/questions`, { token: null });
+        const state = await api<ServerState>(`/public/session/${token}/state`, { token: null });
         if (cancelled) return;
-        if (data.expired || data.submitted) return finish(!!data.expired);
-
-        const picked: Record<number, number | null> = {};
-        const flags: Record<number, boolean> = {};
-        const known: Record<number, Feedback> = {};
-        for (const q of data.questions) {
-          picked[q.id] = data.saved[q.id]?.option_id ?? null;
-          flags[q.id] = data.saved[q.id]?.marked ?? false;
-          if (picked[q.id] !== null) {
-            known[q.id] = { correct_option_id: q.options.find((o) => o.is_correct)?.id ?? null, explanation: q.explanation };
-          }
-        }
-        queue.current?.stop();
-        const sender = new AnswerSync(token, {
-          onResults: applyResults,
-          onState: (state, waiting) => setSync({ state, waiting }),
-          onClosed: () => finish(false),
-          onDeadline: setDeadline,
-        });
-        queue.current = sender;
-        for (const p of sender.waiting()) {
-          picked[p.question_id] ??= p.option_id;
-          flags[p.question_id] = p.marked;
-        }
-        setAnswers(picked);
-        setMarked(flags);
-        setFeedback(known);
-        setQuestions(data.questions);
-        const last = Number(localStorage.getItem(indexKey(token))) || 0;
-        setIndex(Math.min(Math.max(0, last), Math.max(0, data.questions.length - 1)));
-        if (data.remaining_seconds !== null) setDeadline(askedAt + data.remaining_seconds * 1000);
-        setSession(s);
-        setLoadError("");
+        if (state.session.status === "submitted" || !state.paper) return finish(state.session.auto_submitted);
+        const paper = await loadPaper(state.paper);
+        if (cancelled) return;
+        lastContact.current = Date.now();
+        show(
+          {
+            session: state.session,
+            paper: state.paper,
+            order: state.question_order,
+            shuffleOptions: state.shuffle_options,
+            deadline: askedAt + (state.remaining_seconds ?? 0) * 1000,
+            answers: Object.fromEntries(Object.entries(state.saved).map(([id, a]) => [id, a.option_id])),
+            marked: Object.fromEntries(Object.entries(state.saved).map(([id, a]) => [id, a.marked])),
+            feedback: state.feedback,
+          },
+          paper
+        );
+        if (!unsent.length) setSync((now) => (now.waiting ? now : { state: "saved", waiting: 0 }));
         void sender.flush();
       } catch (err) {
         if (cancelled) return;
-        if (err instanceof ApiError && err.status === 404) navigate("/", { replace: true });
-        else setLoadError(err instanceof Error ? err.message : "Could not load the examination.");
+        if (err instanceof ApiError && err.status === 404 && !kept) navigate("/", { replace: true });
+        else if (kept) {
+          setSync({ state: "offline", waiting: sender.waiting().length });
+          retry = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
+        } else setLoadError(err instanceof Error ? err.message : "Could not load the examination.");
       }
     })();
+    // the result page, ready before it is needed
+    void import("./StudentReport").catch(() => {});
     return () => {
       cancelled = true;
-      queue.current?.stop();
+      clearTimeout(retry);
+      sender.stop();
     };
   }, [token, attempt, navigate, finish, applyResults]);
 
@@ -136,6 +171,11 @@ export default function Exam() {
   useEffect(() => {
     if (ready && token) localStorage.setItem(indexKey(token), String(index));
   }, [ready, token, index]);
+
+  useEffect(() => {
+    if (!ready || !token || !meta.current || deadline === null || leaving.current) return;
+    write("sitting", { token, session, deadline, answers, marked, feedback, ...meta.current } as Sitting);
+  }, [ready, token, session, deadline, answers, marked, feedback]);
 
   // ---------- submission ----------
   const submitExam = useCallback(
@@ -180,8 +220,8 @@ export default function Exam() {
   useEffect(() => {
     if (!ready || !token) return;
     const resync = async () => {
-      if (document.visibilityState !== "visible") return;
       void queue.current?.flush();
+      if (document.visibilityState !== "visible" || Date.now() - lastContact.current < RESYNC_MS) return;
       const askedAt = Date.now();
       try {
         const s = await api<SessionInfo>(`/public/session/${token}`, { token: null, timeoutMs: 10_000 });
@@ -224,6 +264,8 @@ export default function Exam() {
   // ---------- actions ----------
   const go = useCallback((next: number) => {
     setIndex(next);
+    setFresh(null);
+    lastPick.current = null;
     setOpen("");
     window.scrollTo({ top: 0 });
   }, []);
@@ -245,7 +287,7 @@ export default function Exam() {
             <button className="btn-primary min-h-[48px] px-6" onClick={() => setAttempt((n) => n + 1)}>
               Try again
             </button>
-            <a href="/" className="p-3 text-sm text-blue-700 underline">
+            <a href="/" className="p-3 text-sm text-theme underline">
               Back to home
             </a>
           </>
@@ -269,14 +311,17 @@ export default function Exam() {
       return;
     }
     setNotice("");
+    lastPick.current = current.id;
+    touched.current.add(current.id);
     setAnswers((a) => ({ ...a, [current.id]: optionId }));
     queue.current?.queue(current.id, { option_id: optionId, marked: marked[current.id] ?? false });
   }
 
   function toggleMark() {
     const next = !marked[current.id];
+    touched.current.add(current.id);
     setMarked((m) => ({ ...m, [current.id]: next }));
-    queue.current?.queue(current.id, { option_id: answers[current.id] ?? null, marked: next });
+    queue.current?.queue(current.id, { option_id: answers[current.id] ?? null, marked: next }, false);
   }
 
   const palette = (
@@ -291,7 +336,7 @@ export default function Exam() {
   const timeOver = submit.auto;
 
   return (
-    <ThemedPage code={session.subject_code}>
+    <ThemedPage theme={themeFor(session.subject_code).id}>
       <header className="sticky top-0 z-20 bg-theme-deep text-white print-hide">
         <div className="mx-auto flex max-w-6xl items-center gap-2.5 px-3 pb-1 pt-2 sm:px-4 short:pt-1">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-theme">
@@ -336,8 +381,9 @@ export default function Exam() {
         <div role="status" className="bg-amber-100 px-4 py-2.5 text-sm text-amber-950">
           <span className="mx-auto flex max-w-6xl items-start gap-2">
             <CloudOff size={17} className="mt-0.5 shrink-0" aria-hidden />
-            No connection. {sync.waiting === 1 ? "1 answer is" : `${sync.waiting} answers are`} kept on this phone and will be sent
-            automatically. Keep going.
+            {sync.waiting
+              ? `No connection. ${sync.waiting === 1 ? "1 answer is" : `${sync.waiting} answers are`} kept on this phone and will be sent automatically. Keep going.`
+              : "No connection. Keep going: your answers will be kept on this phone."}
           </span>
         </div>
       )}
@@ -362,6 +408,8 @@ export default function Exam() {
               marked={!!marked[current.id]}
               feedback={feedback[current.id]}
               offline={offline}
+              theme={theme.id}
+              fresh={fresh === current.id}
               onPick={pick}
               onToggleMark={toggleMark}
             />

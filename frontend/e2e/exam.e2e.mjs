@@ -71,11 +71,26 @@ async function layout(page, where, touch = true) {
 async function uploadAll() {
   const { context, page } = await open("admin 360", 360, 740);
   await page.goto("/admin/login");
+  await page.locator("[data-theme=admin] form").waitFor();
+  await page.waitForTimeout(400);
+  await layout(page, "admin login 360");
+  await shot(page, "admin-login-360");
   const inputs = page.locator("form input");
   await inputs.nth(0).fill(ADMIN_USERNAME);
   await inputs.nth(1).fill(ADMIN_PASSWORD);
   await page.locator("form button[type=submit]").click();
   await page.waitForURL("**/admin");
+  await page.getByText("Papers published").waitFor();
+  await layout(page, "admin dashboard 360", false);
+  await shot(page, "admin-dashboard-360");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const where of ["", "/questions", "/answer-key", "/results", "/config", "/ai"]) {
+    await page.goto(`/admin${where}`);
+    await page.waitForLoadState("networkidle");
+    await layout(page, `admin${where} 1440`, false);
+    await shot(page, `admin${where.replace("/", "-")}-1440`);
+  }
+  await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/admin/questions");
   for (const [theme, t] of Object.entries(THEMES)) {
     await page.getByLabel("Class & subject").selectOption(t.subject);
@@ -100,12 +115,17 @@ async function start(theme, name, width, height, extra) {
   const s = await open(name, width, height, extra);
   const { page } = s;
   await page.goto("/");
+  await page.locator("[data-theme=home]").waitFor();
+  if (SHOTS) await page.waitForTimeout(400); // entrance animation
+  await shot(page, `${name.replace(/\W+/g, "-")}-start`);
   await page.getByLabel("Full name").fill("E2E Test");
   await page.getByLabel("Standard", { exact: true }).selectOption(THEMES[theme].standard);
   await page.getByLabel("Section").fill("T");
   await page.locator(`#combo option[value="${THEMES[theme].subject}-english"]:not([disabled])`).waitFor({ state: "attached" });
   await page.locator("#combo").selectOption(`${THEMES[theme].subject}-english`);
+  await page.locator(`[data-theme=${theme}]`).waitFor(); // the page follows the chosen subject
   await layout(page, `${name} welcome`);
+  await shot(page, `${name.replace(/\W+/g, "-")}-welcome`);
   await page.getByRole("button", { name: "Proceed" }).click();
   await page.getByRole("button", { name: /Start Examination/ }).waitFor();
   assert.equal(await page.locator("[data-theme]").getAttribute("data-theme"), theme);
@@ -129,6 +149,9 @@ async function widths(theme, width, height) {
   await shot(page, `${name.replace(/\W+/g, "-")}-question`);
   // options are visible labels a–d in order even when their content is shuffled
   await optionButton(page, "b").click();
+  await page.locator(".anim-right, .anim-wrong").first().waitFor();
+  await page.waitForTimeout(250);
+  await shot(page, `${name.replace(/\W+/g, "-")}-animation`);
   await page.getByText(/Correct answer!|Incorrect\./).waitFor();
   await layout(page, `${name} answered`);
   await shot(page, `${name.replace(/\W+/g, "-")}-answered`);
@@ -222,6 +245,13 @@ async function fullExam(theme, width, height, slow) {
       if (!page.offline && i % 25 === 1) await page.getByText(pick === correct ? "Correct answer!" : /Incorrect\./).waitFor();
     }
     if (i === offlineAt + 5) await page.getByText(/kept on this phone and will be sent/).waitFor();
+    if (i === offlineAt + 8) {
+      // the app and the exam both live on the phone
+      await page.reload();
+      await page.getByRole("timer").waitFor();
+      assert.equal(await position(page), i, "offline reload keeps the place");
+      await page.getByText(/kept on this phone and will be sent/).waitFor();
+    }
     if (i === offlineAt + 12) {
       await shot(page, `${name.replace(/\W+/g, "-")}-offline`);
       await setOffline(false);
