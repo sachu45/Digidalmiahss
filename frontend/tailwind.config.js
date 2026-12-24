@@ -4,6 +4,13 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Subject theme (see [data-theme] in index.css)
+        theme: {
+          DEFAULT: "rgb(var(--theme) / <alpha-value>)",
+          deep: "rgb(var(--theme-deep) / <alpha-value>)",
+          soft: "rgb(var(--theme-soft) / <alpha-value>)",
+          mark: "rgb(var(--theme-mark) / <alpha-value>)",
+        },
         navy: "#0f172a",
         ink: "#334155",
         muted: "#64748b",
@@ -14,5 +21,9 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // phones held sideways: very little height for headers and bars. (Not a
+    // `screens` entry: a raw query there disables every min-[…] variant.)
+    ({ addVariant }) => addVariant("short", "@media (max-height: 480px)"),
+  ],
 };

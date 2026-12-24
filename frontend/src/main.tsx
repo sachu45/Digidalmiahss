@@ -11,3 +11,6 @@ createRoot(document.getElementById("root")!).render(
     </BrowserRouter>
   </StrictMode>
 );
+
+// After a new release, an open page may ask for a file that no longer exists.
+window.addEventListener("vite:preloadError", () => window.location.reload());

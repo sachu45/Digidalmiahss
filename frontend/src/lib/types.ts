@@ -13,8 +13,12 @@ export interface ExamQuestion {
   text: string;
   topic: string;
   marks: number;
-  options: Option[];
+  options: Option[]; // is_correct is only present once the question is answered
+  explanation?: string;
 }
+
+/** Category of the paper, stored in the database. Selects the visual theme. */
+export type SubjectCode = "ACC" | "COM";
 
 export const EXAM_COMBOS: { key: string; label: string }[] = [
   { key: "11th-commerce-english", label: "11th Commerce (English)" },
@@ -43,6 +47,7 @@ export interface SessionInfo {
   duration_minutes: number;
   exam_title: string;
   exam_subject: string;
+  subject_code: SubjectCode;
 }
 
 export interface ExamInfo {
@@ -55,6 +60,7 @@ export interface ExamInfo {
 }
 
 export interface ReportSummary {
+  subject_code: SubjectCode;
   session_token: string;
   student_name: string;
   exam_title: string;
@@ -113,6 +119,7 @@ export interface AdminQuestion {
   text: string;
   topic: string;
   marks: number;
+  explanation: string;
   source: string;
   options: (Option & { is_correct: boolean })[];
 }
@@ -203,4 +210,30 @@ export interface AiStatus {
   estimated_spend: number;
   budget_limit: number;
   remaining_budget: number;
+}
+
+export interface UploadIssue {
+  number: string;
+  code: string;
+  blocking: boolean;
+  message: string;
+}
+
+export interface UploadResult {
+  exam_id: number;
+  title: string;
+  question_count: number;
+  warnings: string[];
+  answer_key: { entries?: number; matched?: number; unmatched?: number; unmatched_numbers?: string[] };
+  timings_ms: { parse: number; database: number };
+  report: {
+    found: number;
+    saved: number;
+    verified: number;
+    options_saved: number;
+    with_answer: number;
+    skipped_duplicates: number;
+    needs_attention: string[];
+    issues: UploadIssue[];
+  };
 }

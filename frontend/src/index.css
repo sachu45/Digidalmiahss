@@ -9,9 +9,42 @@
   }
 }
 
+/* Subject themes: the examination screens only use these four colours, so a
+   new subject needs one block here, one entry in lib/theme.ts and one drawing
+   in ThemeBackdrop.tsx. */
+@layer base {
+  [data-theme] {
+    --theme-deep: 18 38 74; /* navy: header, headings */
+    --page: 246 248 250;
+  }
+  [data-theme="acc"] {
+    --theme: 45 104 76; /* muted green */
+    --theme-soft: 236 244 239;
+    --theme-mark: 184 137 46; /* subtle gold */
+    --page: 247 248 245;
+  }
+  [data-theme="com"] {
+    --theme: 15 112 110; /* teal */
+    --theme-soft: 232 245 244;
+    --theme-mark: 217 112 32; /* subtle orange */
+    --page: 245 249 250;
+  }
+}
+
 @layer components {
+  .exam-page {
+    background-color: rgb(var(--page));
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-theme {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-theme px-5 text-base font-semibold text-white transition-colors hover:brightness-95 disabled:opacity-50;
+  }
+  .btn-theme-outline {
+    @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-theme-deep transition-colors hover:bg-slate-50 disabled:opacity-40;
   }
   .btn-secondary {
     @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-medium text-navy transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
@@ -23,7 +56,7 @@
     @apply rounded-xl border border-line bg-white shadow-card;
   }
   .input {
-    @apply w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm text-navy outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100;
+    @apply min-h-[44px] w-full rounded-lg border border-line bg-white px-3 py-2 text-base text-navy sm:text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100;
   }
   .label {
     @apply mb-1.5 block text-sm font-medium text-navy;
@@ -33,6 +66,20 @@
   }
   .badge {
     @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+}
+
+:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 

@@ -9,12 +9,13 @@ import {
   Search,
   Shuffle,
   Trash2,
-  Upload,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import AdminLayout from "../../components/AdminLayout";
 import Modal from "../../components/Modal";
-import { api, uploadFile } from "../../lib/api";
+import PaperPicker, { loadPapers } from "../../components/admin/PaperPicker";
+import PaperUpload from "../../components/admin/PaperUpload";
+import { api } from "../../lib/api";
 import type { AdminQuestion, AdminExam } from "../../lib/types";
 
 interface QuestionListData {
@@ -39,6 +40,7 @@ interface EditableQuestion {
   text: string;
   topic: string;
   marks: number;
+  explanation: string;
   options: { label: string; text: string }[];
   correct_label: string;
 }
@@ -48,6 +50,7 @@ const EMPTY_Q: EditableQuestion = {
   text: "",
   topic: "",
   marks: 1,
+  explanation: "",
   options: [
     { label: "a", text: "" },
     { label: "b", text: "" },
@@ -57,14 +60,8 @@ const EMPTY_Q: EditableQuestion = {
   correct_label: "a",
 };
 
-const CLASS_OPTIONS = [
-  { value: "11th-commerce", label: "11th Commerce" },
-  { value: "12th-commerce", label: "12th Commerce" },
-  { value: "11th-accountancy", label: "11th Accountancy" },
-  { value: "12th-accountancy", label: "12th Accountancy" },
-];
-
 export default function Questions() {
+  const [exams, setExams] = useState<AdminExam[]>([]);
   const [exam, setExam] = useState<AdminExam | null>(null);
   const [data, setData] = useState<QuestionListData | null>(null);
   const [query, setQuery] = useState("");
@@ -72,71 +69,32 @@ export default function Questions() {
   const [busy, setBusy] = useState(false);
   const [editQ, setEditQ] = useState<EditableQuestion | null>(null);
   const [previewQ, setPreviewQ] = useState<AdminQuestion | null>(null);
-  const [replaceDraft, setReplaceDraft] = useState(false);
-  const [upClass, setUpClass] = useState("12th-accountancy");
-  const [upLang, setUpLang] = useState("english");
-  const [upDuration, setUpDuration] = useState("30");
-  const [autoShuffle, setAutoShuffle] = useState("both");
+  const [duration, setDuration] = useState("30");
   const [shuffleMode, setShuffleMode] = useState("both");
-  const fileRef = useRef<HTMLInputElement>(null);
 
-  async function load(q = query) {
-    const exams: AdminExam[] = await api("/admin/exams").catch(() => []);
-    const current = exams.length ? exams[0] : null;
+  async function load(q = query, select?: number) {
+    const { exams: all, current } = await loadPapers(select);
+    setExams(all);
     setExam(current);
     if (current) {
       const list = await api<QuestionListData>(`/admin/exam/${current.id}/questions?q=${encodeURIComponent(q)}`);
       setData(list);
-      if (current.duration_minutes) setUpDuration(String(current.duration_minutes));
+      setShuffleMode(list.exam.shuffle_mode || "none");
+      setDuration(current.duration_minutes ? String(current.duration_minutes) : "");
     } else {
       setData(null);
     }
+  }
+
+  function refresh(select?: number) {
+    setQuery("");
+    load("", select).catch((e) => setMessage({ kind: "err", text: e.message }));
   }
 
   useEffect(() => {
     load().catch((e) => setMessage({ kind: "err", text: e.message }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  async function onUpload() {
-    const file = fileRef.current?.files?.[0];
-    if (!file) {
-      setMessage({ kind: "err", text: "Choose a question paper file first (PDF, DOCX, TXT)." });
-      return;
-    }
-    if (!window.confirm(`Upload this paper as ${upClass.replace(/-/g, " ")} (${upLang})?`)) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      const shuffleQuery = autoShuffle ? `&shuffle=${encodeURIComponent(autoShuffle)}` : "";
-      const res = await uploadFile<{
-        question_count: number;
-        warnings: string[];
-        answer_key: { matched?: number; unmatched?: number } | {};
-        title: string;
-        auto_shuffle?: { shuffled_questions: number; shuffled_options: number };
-      }>(
-        `/admin/upload/paper?class_subject=${upClass}&language=${upLang}&replace=${replaceDraft ? "true" : "false"}${shuffleQuery}`,
-        file
-      );
-      const keyMsg =
-        res.answer_key && (res.answer_key as Record<string, number>).matched !== undefined
-          ? ` Embedded answer key: ${(res.answer_key as Record<string, number>).matched} matched, ${(res.answer_key as Record<string, number>).unmatched} unmatched.`
-          : " No embedded answer key found — import one on the Answer Key page.";
-      const shuffleMsg = "";
-      setMessage({
-        kind: "ok",
-        text: `"${res.title}": ${res.question_count} questions extracted.${keyMsg}${shuffleMsg}${
-          res.warnings?.length ? " Notes: " + res.warnings.join(" ") : ""
-        }`,
-      });
-      await load();
-    } catch (e: unknown) {
-      setMessage({ kind: "err", text: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function saveMeta(patch: Record<string, unknown>) {
     if (!exam) return;
@@ -195,6 +153,7 @@ export default function Questions() {
       display_number: editQ.display_number || undefined,
       topic: editQ.topic,
       marks: Number(editQ.marks) || 1,
+      explanation: editQ.explanation,
       options: filled,
       correct_label: editQ.correct_label,
     };
@@ -232,8 +191,9 @@ export default function Questions() {
       text: q.text,
       topic: q.topic,
       marks: q.marks,
+      explanation: q.explanation ?? "",
       options: q.options.map((o) => ({ label: o.label, text: o.text })),
-      correct_label: q.options.find((o) => o.is_correct)?.label ?? "a",
+      correct_label: q.options.find((o) => o.is_correct)?.label ?? "", // no key yet: the admin has to choose
     });
   }
 
@@ -286,90 +246,13 @@ export default function Questions() {
         </div>
       )}
 
-      {/* Upload engine */}
-      <div className="card mt-5 p-4">
-        <h2 className="text-sm font-semibold text-navy">
-          <span className="inline-flex items-center gap-2">
-            <Upload size={15} /> Upload question paper (English அ ஆ இ ஈ or Tamil medium)
-          </span>
-        </h2>
-        <p className="mt-1 text-xs leading-relaxed text-muted">
-          The engine reads PDF / DOCX / TXT in any common layout. It auto-detects question numbers
-          (1. / Q1. / 1)) and options in every style — <code className="rounded bg-slate-100 px-1">(a)</code>,{" "}
-          <code className="rounded bg-slate-100 px-1">A.</code>, <code className="rounded bg-slate-100 px-1">1)</code>,{" "}
-          <code className="rounded bg-slate-100 px-1">(3)</code> or Tamil{" "}
-          <code className="rounded bg-slate-100 px-1">(அ) (ஆ) (இ) (ஈ)</code>. An embedded answer key
-          (table or list, incl. Tamil labels) is imported and matched automatically.
-        </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <div>
-            <label className="label text-xs">Class &amp; Subject</label>
-            <select className="input" value={upClass} onChange={(e) => setUpClass(e.target.value)}>
-              {CLASS_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label text-xs">Medium</label>
-            <select className="input" value={upLang} onChange={(e) => setUpLang(e.target.value)}>
-              <option value="english">English</option>
-              <option value="tamil">Tamil (தமிழ்)</option>
-            </select>
-          </div>
-          <div>
-            <label className="label text-xs">Timer (minutes, blank-able)</label>
-            <input
-              className="input"
-              type="number"
-              min="1"
-              max="600"
-              value={upDuration}
-              onChange={(e) => setUpDuration(e.target.value)}
-              placeholder="uses default (config)"
-            />
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".pdf,.docx,.txt"
-            className="text-sm text-ink file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-blue-600 file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-blue-700"
-          />
-          <button className="btn-primary" onClick={onUpload} disabled={busy}>
-            <Upload size={15} /> Extract questions
-          </button>
-          <label className="flex items-center gap-1.5 text-xs text-muted">
-            <input type="checkbox" checked={replaceDraft} onChange={(e) => setReplaceDraft(e.target.checked)} />
-            Replace existing draft
-          </label>
-          <label className="flex items-center gap-1.5 text-xs text-muted">
-            <input
-              type="checkbox"
-              checked={!!autoShuffle}
-              onChange={(e) => setAutoShuffle(e.target.checked ? "both" : "")}
-            />
-            Auto-shuffle on upload
-          </label>
-          {autoShuffle && (
-            <select className="select !py-1.5 text-xs" value={autoShuffle} onChange={(e) => setAutoShuffle(e.target.value)}>
-              <option value="both">Questions + options</option>
-              <option value="questions">Questions only</option>
-              <option value="options">Options only</option>
-            </select>
-          )}
-          <button
-            className="btn-secondary !px-3 !py-2"
-            onClick={() => setEditQ({ ...EMPTY_Q })}
-            disabled={!exam}
-          >
-            <Plus size={15} /> Add question manually
-          </button>
-        </div>
-      </div>
+      <PaperPicker exams={exams} current={exam} onSelect={refresh} />
+
+      <PaperUpload onSaved={refresh}>
+        <button type="button" className="btn-secondary min-h-[48px]" onClick={() => setEditQ({ ...EMPTY_Q })} disabled={!exam}>
+          <Plus size={15} /> Add question manually
+        </button>
+      </PaperUpload>
 
       {/* student shuffle mode */}
       {exam && (
@@ -437,13 +320,13 @@ export default function Questions() {
                 type="number"
                 min="1"
                 max="600"
-                value={upDuration}
-                onChange={(e) => setUpDuration(e.target.value)}
+                value={duration}
+                onChange={(e) => setDuration(e.target.value)}
               />
             </div>
             <button
               className="btn-secondary !px-3 !py-2"
-              onClick={() => saveMeta({ duration_minutes: Number(upDuration) || null })}
+              onClick={() => saveMeta({ duration_minutes: Number(duration) || null })}
               disabled={busy}
             >
               Save timer
@@ -485,66 +368,46 @@ export default function Questions() {
             </span>
           </div>
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-line text-xs uppercase tracking-wide text-muted">
-                  <th className="pb-2 font-medium">Q#</th>
-                  <th className="pb-2 font-medium">Question</th>
-                  <th className="pb-2 font-medium">Key</th>
-                  <th className="pb-2 font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.questions.map((q) => {
-                  const correct = q.options.find((o) => o.is_correct);
-                  return (
-                    <tr key={q.id} className="border-b border-line/60 last:border-0 align-top">
-                      <td className="py-3 pr-2 font-medium tabular-nums text-navy">{q.display_number}</td>
-                      <td className="py-3 pr-3 text-ink">
-                        <span className="line-clamp-2 max-w-md">{q.text}</span>
-                        <div className="mt-1 flex flex-wrap gap-1 text-[11px] text-muted">
-                          {q.options.map((o) => (
-                            <span key={o.id} className={o.is_correct ? "font-semibold text-green-700" : ""}>
-                              ({o.label.toUpperCase()}) {o.text.slice(0, 30)}
-                              {o.text.length > 30 ? "…" : ""}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="py-3 pr-2">
-                        {correct ? (
-                          <span className="badge bg-green-50 text-green-700">({correct.label.toUpperCase()})</span>
-                        ) : (
-                          <span className="badge bg-red-50 text-red-700">missing</span>
-                        )}
-                      </td>
-                      <td className="py-3">
-                        <div className="flex gap-1">
-                          <button className="rounded-md p-1.5 text-muted hover:bg-slate-100" title="Preview" onClick={() => setPreviewQ(q)}>
-                            <Eye size={15} />
-                          </button>
-                          <button className="rounded-md p-1.5 text-muted hover:bg-slate-100" title="Edit" onClick={() => editExisting(q)}>
-                            <Pencil size={15} />
-                          </button>
-                          <button className="rounded-md p-1.5 text-red-600 hover:bg-red-50" title="Delete" onClick={() => removeQuestion(q)}>
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {data.questions.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="py-6 text-center text-xs text-muted">
-                      No questions found.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <ul className="mt-4 divide-y divide-line border-t border-line text-sm">
+            {data.questions.map((q) => {
+              const correct = q.options.find((o) => o.is_correct);
+              return (
+                <li key={q.id} className="grid grid-cols-[2.75rem_1fr] gap-x-2 gap-y-2 py-3 sm:grid-cols-[3rem_1fr_auto_auto] sm:items-start sm:gap-x-4">
+                  <span className="font-medium tabular-nums text-navy">{q.display_number}</span>
+                  <div className="min-w-0 text-ink">
+                    <span className="line-clamp-3 break-words">{q.text || <i className="text-red-700">No question text</i>}</span>
+                    <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted">
+                      {q.options.map((o) => (
+                        <span key={o.id} className={o.is_correct ? "font-semibold text-green-700" : ""}>
+                          ({o.label.toUpperCase()}) {o.text.slice(0, 30)}
+                          {o.text.length > 30 ? "…" : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <span className="col-start-2 self-center sm:col-start-auto sm:self-start">
+                    {correct ? (
+                      <span className="badge bg-green-50 text-green-700">Key ({correct.label.toUpperCase()})</span>
+                    ) : (
+                      <span className="badge bg-red-50 text-red-700">Key missing</span>
+                    )}
+                  </span>
+                  <div className="col-start-2 -mt-1 flex sm:col-start-auto sm:-mt-2">
+                    <button className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-slate-100" aria-label={`Preview question ${q.display_number}`} title="Preview" onClick={() => setPreviewQ(q)}>
+                      <Eye size={17} />
+                    </button>
+                    <button className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-slate-100" aria-label={`Edit question ${q.display_number}`} title="Edit" onClick={() => editExisting(q)}>
+                      <Pencil size={17} />
+                    </button>
+                    <button className="flex h-11 w-11 items-center justify-center rounded-md text-red-600 hover:bg-red-50" aria-label={`Delete question ${q.display_number}`} title="Delete" onClick={() => removeQuestion(q)}>
+                      <Trash2 size={17} />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+            {data.questions.length === 0 && <li className="py-6 text-center text-xs text-muted">No questions found.</li>}
+          </ul>
         </div>
       )}
 
@@ -621,11 +484,19 @@ export default function Questions() {
                 ))}
               </div>
             </div>
+            <div>
+              <label className="label text-xs">Explanation (optional, shown after answering)</label>
+              <textarea
+                className="input min-h-16"
+                value={editQ.explanation}
+                onChange={(e) => setEditQ({ ...editQ, explanation: e.target.value })}
+              />
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button className="btn-secondary" onClick={() => setEditQ(null)} disabled={busy}>
                 Cancel
               </button>
-              <button className="btn-primary" onClick={saveQuestion} disabled={busy || !editQ.text.trim()}>
+              <button className="btn-primary" onClick={saveQuestion} disabled={busy || !editQ.text.trim() || !editQ.correct_label}>
                 Save question
               </button>
             </div>
@@ -652,6 +523,11 @@ export default function Questions() {
                 </div>
               ))}
             </div>
+            {previewQ.explanation && (
+              <p className="mt-3 whitespace-pre-line text-sm text-ink">
+                <b>Explanation:</b> {previewQ.explanation}
+              </p>
+            )}
             <div className="mt-3 flex gap-2">
               <span className="badge bg-slate-100 text-muted">{previewQ.marks} marks</span>
               {previewQ.topic && <span className="badge bg-slate-100 text-muted">{previewQ.topic}</span>}

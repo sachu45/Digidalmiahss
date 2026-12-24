@@ -1,5 +1,6 @@
 import { KeyRound, Upload, AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import PaperPicker, { loadPapers } from "../../components/admin/PaperPicker";
 import AdminLayout from "../../components/AdminLayout";
 import { api, uploadFile } from "../../lib/api";
 import type { AdminExam, KeyEntry } from "../../lib/types";
@@ -19,6 +20,7 @@ interface KeyData {
 
 export default function AnswerKey() {
   const [data, setData] = useState<KeyData | null>(null);
+  const [exams, setExams] = useState<AdminExam[]>([]);
   const [exam, setExam] = useState<AdminExam | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "err" | "warn"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -26,9 +28,9 @@ export default function AnswerKey() {
   const [manualLabel, setManualLabel] = useState("a");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  async function load() {
-    const exams: AdminExam[] = await api("/admin/exams").catch(() => []);
-    const current = exams.length ? exams[0] : null;
+  async function load(select?: number) {
+    const { exams: all, current } = await loadPapers(select);
+    setExams(all);
     setExam(current);
     if (current) setData(await api(`/admin/exam/${current.id}/answer-key`));
     else setData(null);
@@ -135,6 +137,7 @@ export default function AnswerKey() {
           </span>
         )}
       </div>
+      <PaperPicker exams={exams} current={exam} onSelect={(id) => load(id).catch((e) => setMessage({ kind: "err", text: e.message }))} />
 
       {message && (
         <div

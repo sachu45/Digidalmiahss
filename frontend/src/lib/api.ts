@@ -26,53 +26,93 @@ export function setSessionToken(token: string | null) {
   else localStorage.removeItem("mcq_session_token");
 }
 
+/** `status` is 0 when the server could not be reached at all. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
+  /** Worth sending the same request again later? */
+  get temporary() {
+    return this.status === 0 || this.status === 408 || this.status === 429 || this.status >= 500;
+  }
+}
+
+export const OFFLINE_MESSAGE = "Could not reach the server. Check your internet connection and try again.";
+
+function describe(status: number, body: string): string {
+  try {
+    const { detail } = JSON.parse(body);
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) return detail.map((d) => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
+  } catch {
+    /* not JSON: an error page from the hosting platform */
+  }
+  if (status === 413) return "This file is too large for the server.";
+  if (status === 504) return "The server took too long to answer. Please try again.";
+  return `Request failed (${status})`;
+}
+
 export async function api<T = any>(
   path: string,
-  options: { method?: string; body?: unknown; token?: string | null } = {}
+  options: { method?: string; body?: unknown; token?: string | null; timeoutMs?: number } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   const token = options.token === undefined ? getAdminToken() : options.token;
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const resp = await fetch(`${API}${path}`, {
-    method: options.method ?? "GET",
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
-  if (!resp.ok) {
-    let detail = `Request failed (${resp.status})`;
-    try {
-      const data = await resp.json();
-      if (typeof data.detail === "string") detail = data.detail;
-      else if (Array.isArray(data.detail)) detail = data.detail.map((d: any) => `${(d.loc || []).join(".")}: ${d.msg}`).join("; ");
-      else detail = JSON.stringify(data);
-    } catch {
-      /* keep default */
-    }
-    throw new Error(detail);
+  // A phone that loses signal can leave a request hanging for minutes.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), options.timeoutMs ?? 30_000);
+  try {
+    const resp = await fetch(`${API}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: abort.signal,
+    });
+    const text = await resp.text();
+    if (!resp.ok) throw new ApiError(describe(resp.status, text), resp.status);
+    return JSON.parse(text);
+  } catch (err) {
+    throw err instanceof ApiError ? err : new ApiError(OFFLINE_MESSAGE, 0);
+  } finally {
+    clearTimeout(timer);
   }
-  return resp.json();
 }
 
-export async function uploadFile<T = any>(path: string, file: File, query = ""): Promise<T> {
-  const form = new FormData();
-  form.append("file", file);
-  const resp = await fetch(`${API}${path}${query}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${getAdminToken() ?? ""}` },
-    body: form,
+/** Upload with progress: `onProgress` gets 0–1 while the file is being sent. */
+export function uploadFile<T = any>(
+  path: string,
+  file: File,
+  query = "",
+  onProgress?: (fraction: number) => void
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.append("file", file);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API}${path}${query}`);
+    xhr.setRequestHeader("Authorization", `Bearer ${getAdminToken() ?? ""}`);
+    xhr.timeout = 120_000;
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.upload.onload = () => onProgress?.(1);
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new ApiError(describe(xhr.status, xhr.responseText), xhr.status));
+        return;
+      }
+      try {
+        resolve(JSON.parse(xhr.responseText));
+      } catch {
+        reject(new ApiError("The server sent an unreadable reply. Reload the page to see what was saved.", 502));
+      }
+    };
+    xhr.onerror = xhr.ontimeout = () => reject(new ApiError(OFFLINE_MESSAGE, 0));
+    xhr.send(form);
   });
-  if (!resp.ok) {
-    let detail = "Upload failed";
-    try {
-      const data = await resp.json();
-      detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail ?? data);
-    } catch {
-      /* noop */
-    }
-    throw new Error(detail);
-  }
-  return resp.json();
 }
 
 export function formatDuration(seconds: number): string {

@@ -1,7 +1,7 @@
 import { GraduationCap, Languages, ShieldCheck, Timer } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, getSessionToken, setSessionToken } from "../../lib/api";
+import { api, ApiError, getSessionToken, setSessionToken } from "../../lib/api";
 import { EXAM_COMBOS } from "../../lib/types";
 import type { ExamInfo, SessionInfo } from "../../lib/types";
 
@@ -17,14 +17,20 @@ export default function Welcome() {
   const [resumable, setResumable] = useState<SessionInfo | null>(null);
 
   useEffect(() => {
-    api<ExamInfo>("/public/exam-info", { token: null }).then(setInfo).catch(() => {});
+    api<ExamInfo>("/public/exam-info", { token: null })
+      .then(setInfo)
+      .catch((err) => setError(err instanceof Error ? err.message : "Could not load the examinations."));
     const token = getSessionToken();
     if (token) {
       api<SessionInfo>(`/public/session/${token}`, { token: null })
         .then((session) => {
           if (session.status === "active") setResumable(session);
         })
-        .catch(() => setSessionToken(null));
+        .catch((err) => {
+          // only when the server says it is gone — a lost connection must not
+          // throw away an examination in progress
+          if (err instanceof ApiError && err.status === 404) setSessionToken(null);
+        });
     }
   }, []);
 
@@ -77,8 +83,8 @@ export default function Welcome() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-10">
-        <div className="card p-8">
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-3 py-6 sm:px-4 sm:py-10">
+        <div className="card p-5 sm:p-8">
           <h1 className="text-2xl font-bold text-navy">Welcome to your online examination</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">
             Enter your full name and select your class, subject and medium below.
@@ -89,7 +95,7 @@ export default function Welcome() {
               <div className="text-sm text-navy">
                 You have an examination in progress as <b>{resumable.student_name}</b>.
               </div>
-              <a href="/warning" className="text-sm font-medium text-blue-700 hover:underline">
+              <a href="/warning" className="-my-2 inline-flex min-h-[44px] shrink-0 items-center px-3 text-sm font-semibold text-blue-700 underline">
                 Resume
               </a>
             </div>
@@ -182,8 +188,8 @@ export default function Welcome() {
               </div>
             )}
 
-            {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
-            <button className="btn-primary mt-5 w-full" type="submit" disabled={busy}>
+            {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+            <button className="btn-primary mt-5 min-h-[48px] w-full text-base" type="submit" disabled={busy}>
               {busy ? "Preparing your examination…" : "Proceed"}
             </button>
           </form>
