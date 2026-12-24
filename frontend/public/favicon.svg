@@ -1,8 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#2563eb"/>
-  <path d="M32 13 8 24l24 11 24-11z" fill="#ffffff"/>
-  <path d="M19 29.5V40c0 4.4 5.8 8 13 8s13-3.6 13-8V29.5l-6 3.2V40c0 1.9-3.1 4-7 4s-7-2.1-7-4v-7.3z" fill="#ffffff" opacity="0.95"/>
-  <path d="M50 26.2V38" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="50" cy="41.5" r="2.8" fill="#ffffff"/>
-  <text x="32" y="47" font-family="Segoe UI, Arial, sans-serif" font-size="0" fill="#ffffff">M</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="24 10 549 549">
+  <rect x="24" y="10" width="549" height="549" rx="96" fill="#13305a"/>
+  <circle cx="298" cy="205" r="159" fill="#1c4376"/>
+  <circle cx="298" cy="205" r="124" fill="#f4b534"/>
+  <circle cx="298" cy="205" r="100" fill="none" stroke="#13305a" stroke-width="6"/>
+  <path d="M260 152h77M260 179h77M302 152c34 0 34 51 0 51h-37l55 59" fill="none" stroke="#13305a" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M57 367q119-30 238 36v118q-119-69-238-36z" fill="#fff8e6"/>
+  <path d="M540 367q-119-30-238 36v118q119-69 238-36z" fill="#e8ddbf"/>
+  <path d="M108 414q75-10 146 21M108 447q75-10 146 20M489 414q-75-10-146 21M489 447q-75-10-146 20" fill="none" stroke="#13305a" stroke-opacity=".55" stroke-width="11" stroke-linecap="round"/>
 </svg>
