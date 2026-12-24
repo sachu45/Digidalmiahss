@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session, joinedload
 from ..models import (  # noqa: F401
     ExamSession,
     Question,
-    QuestionOption,
     StudentAnswer,
     StudentReport,
     iso_z,
@@ -47,6 +46,9 @@ def _topic_stats(questions, answers: dict[int, StudentAnswer]) -> list[dict]:
 
 
 def evaluate_session(db: Session, session: ExamSession, *, from_expiry: bool = False) -> StudentReport:
+    # Serialise a double-tapped Submit (or Submit racing the timer): the second
+    # request waits for the first and then returns the same stored report.
+    db.refresh(session, with_for_update=True)
     if session.status == "submitted":
         existing = db.query(StudentReport).filter_by(session_id=session.id).first()
         assert existing  # submitted sessions always have a report
@@ -192,6 +194,7 @@ def serialize_full_report(db: Session, report: StudentReport) -> dict:
         "exam_title": exam.title,
         "exam_subject": exam.subject or "",
         "class_subject": report.class_subject,
+        "subject_code": exam.subject_code,
         "language": report.language,
         "standard": report.standard,
         "section": report.section,

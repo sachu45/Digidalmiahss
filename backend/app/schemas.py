@@ -76,6 +76,12 @@ class AnswerIn(BaseModel):
     marked: bool = False
 
 
+class AnswersIn(BaseModel):
+    """Answers collected while the phone was offline, sent in one request."""
+
+    answers: list[AnswerIn] = Field(default_factory=list, max_length=1000)
+
+
 class OptionIn(BaseModel):
     label: str = Field(min_length=1, max_length=2)
     text: str = Field(min_length=0)
@@ -94,6 +100,7 @@ class QuestionUpsertIn(BaseModel):
     display_number: str | None = None
     topic: str = ""
     marks: float = 1.0
+    explanation: str | None = None  # None = leave as it is
     options: list[OptionIn] = Field(min_length=2, max_length=6)
     correct_label: str = Field(min_length=1, max_length=2)
 
@@ -136,7 +143,7 @@ class DifficultyAutoIn(BaseModel):
 
 
 class ShuffleIn(BaseModel):
-    mode: Literal["questions", "options", "both"] = "both"
+    mode: Literal["none", "questions", "options", "both"] = "both"
 
 
 class ConfigUpdateIn(BaseModel):

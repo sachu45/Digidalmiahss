@@ -2,26 +2,26 @@
 
 All app assembly lives here; `app/main.py` is a backwards-compatible re-export."""
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.config import CORS_ORIGINS, FRONTEND_DIST
-from app.db import Base, SessionLocal, engine
+from app.db import engine
+from app.migrations import ensure_schema
 from app.routers import admin, public
-from app.settings import seed_defaults
+
+
+log = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
-    try:
-        seed_defaults(db)
-    finally:
-        db.close()
+    ensure_schema()
     yield
 
 
@@ -48,10 +48,21 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/api/health/db")
+def health_db():
+    """Is the database reachable? Reveals nothing about it."""
+    try:
+        ensure_schema()
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception:
+        log.exception("database health check failed")
+        return JSONResponse({"status": "error", "database": "unreachable"}, status_code=503)
+    return {"status": "ok", "database": engine.dialect.name}
+
+
 # Serve the built frontend (single-port deployment). In dev, Vite proxies /api.
 if FRONTEND_DIST.exists() and (FRONTEND_DIST / "index.html").exists():
-    import re
-    import os as _os
     from fastapi.responses import FileResponse, HTMLResponse
 
     _DIST = FRONTEND_DIST

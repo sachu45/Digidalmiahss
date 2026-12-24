@@ -51,6 +51,12 @@ class Exam(Base):
         back_populates="exam", cascade="all, delete-orphan"
     )
 
+    @property
+    def subject_code(self) -> str:
+        """ACC / COM, from the category stored on the paper. The student
+        interface picks its visual theme from this and nothing else."""
+        return "ACC" if "accountancy" in (self.class_subject or "") else "COM"
+
 
 class Question(Base):
     __tablename__ = "questions"
@@ -62,6 +68,7 @@ class Question(Base):
     text: Mapped[str] = mapped_column(Text)
     topic: Mapped[str] = mapped_column(String(160), default="")
     marks: Mapped[float] = mapped_column(Float, default=1.0)
+    explanation: Mapped[str] = mapped_column(Text, default="", server_default="")
     source: Mapped[str] = mapped_column(String(20), default="upload")  # upload | manual
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
