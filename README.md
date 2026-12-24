@@ -26,15 +26,16 @@ mcq-exam-platform/
 │   │   │   └── admin.py      # Admin API (upload, questions, keys, publish, reports, config)
 │   │   └── services/
 │   │       ├── extract.py    # Deterministic PDF/DOCX/TXT/image-text parser
+│       ├── tabular.py    # XLSX/CSV reader
+│       ├── paper_import.py # Validation, atomic storage, read-back verification
 │   │       ├── ollama_client.py  # All AI calls (server-side, logged, budget-guarded)
-│   │       ├── difficulty.py # heuristics / even-thirds / AI classification
 │   │       ├── scoring.py    # Deterministic evaluation + report serialization
 │   │       └── report_pdf.py # ReportLab PDF export
 │   └── run_backend.py
 ├── frontend/                 # React + TypeScript + Vite + Tailwind + lucide-react
 │   └── src/{pages,components,lib}
 ├── sample_data/              # The real 154-question commerce paper used in testing
-├── scripts/e2e_test.py       # 45-assertion end-to-end workflow test
+├── scripts/e2e_test.py       # Live smoke test
 └── .env.example              # Environment configuration template
 ```
 
@@ -69,25 +70,26 @@ Production build (served by the backend on :8000):
 npm run build
 ```
 
-## Default credentials
+## Admin login
 
-| Role  | Where | Default |
-|-------|-------|---------|
-| Admin | http://localhost:8000/admin/login | `admin` / `admin123` |
-
-Change via environment variables `ADMIN_USERNAME` / `ADMIN_PASSWORD` before real use.
+Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` as environment variables. Only a local
+development run falls back to `admin` / `admin123`; a hosted instance without
+them refuses logins. Credentials changed on the login page are stored hashed in
+the database and take priority over the environment.
 
 ## Workflow
 
 ### Admin
 1. Log in at `/admin/login` (admins only — all `/api/admin` routes require a token).
-2. **Questions**: pick the **class/subject** and **medium** (Tamil/English), add
-   the timer for the paper, then upload the file (PDF / DOCX / TXT). The
-   format-adaptive engine reads any common layout and label style —
-   `(a)`, `A.`, `1)`, `(3)` and Tamil `(அ) (ஆ) (இ) (ஈ)` — plus an embedded
-   answer key (table or list, incl. Tamil labels). Review/edit/delete,
-   add questions manually, set the timer, then **Publish** (each paper is
-   independent; several can be live for different combos at once).
+2. **Questions**: pick the **class/subject**, **medium** and timer, then upload the
+   file. Supported: **XLSX, CSV** (one question per row; headings Question,
+   Option A–D, Answer, optional Explanation, Topic, Marks, No), **DOCX, PDF with
+   real text, TXT** (`1.` / `Q1.` / `1)` questions and `(a)`, `A.`, `1)`, `(3)`
+   or `(அ) (ஆ) (இ) (ஈ)` options, plus an answer key section or `Answer: b` lines).
+   Scanned PDFs, `.doc` and `.xls` are rejected with an explanation.
+   Each upload is stored completely or not at all, read back from the database
+   and compared with the file; the report lists found, saved and verified
+   questions and every problem. Review, then **Publish**.
 3. **Answer Key**: import a key file (`1. (b)`, `1 - c`, `1 b 2 d 3 a` …) or set
    correct options per question directly — this is the authoritative scoring source.
 4. **Examination Config**: timer minutes per difficulty, marks per question,
@@ -121,8 +123,10 @@ Change via environment variables `ADMIN_USERNAME` / `ADMIN_PASSWORD` before real
   is not free) is tracked per call. Paid providers (non-localhost endpoints or
   keyed proxies) are hard-blocked once spend reaches the configured limit
   (default **$5**), and the block is logged.
-- **No cross-difficulty access**: answers to questions outside the student's
-  selected level are rejected server-side (HTTP 403).
+- **The answer key stays on the server** until a question has been answered.
+- **Uploads are atomic**: a failed upload leaves the previous draft untouched.
+- **Answers survive bad connections**: they are kept on the phone and re-sent
+  until the server confirms; submission carries anything still unsent.
 - **No duplicate submissions**: submitting twice returns the same stored report;
   post-submission answers are locked.
 - **Duplicate question numbers** in papers are preserved with suffixes
@@ -135,7 +139,10 @@ Copy `.env.example` and adjust, or set the variables directly:
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `DATABASE_URL` | `sqlite:///./backend/data/exam.db` | SQLite now; point at PostgreSQL later |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / `admin123` | Admin login (change!) |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | local development only | Admin login |
+| `SECRET_KEY` | random per machine | Signs admin tokens; set a fixed random value when hosted |
+| `UPLOAD_BATCH_SIZE` | `100` | Questions per INSERT statement |
+| `MAX_UPLOAD_MB` | `20` (capped at 4 on Vercel) | Upload limit |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama endpoint (backend-only) |
 | `OLLAMA_MODEL` | `llama3.2` | Text model for classification |
 | `OLLAMA_VISION_MODEL` | `llava` | Image OCR model |
@@ -165,14 +172,15 @@ Any Python host works with the same commands (Railway/Koyeb/Fly: build `pip inst
 
 ## Testing
 
-```bat
-cd mcq-exam-platform
-python scripts\e2e_test.py       # backend must be running on :8000
+```bash
+cd backend && pip install pytest && python -m pytest tests    # temporary SQLite
+TEST_DATABASE_URL=postgresql://user@localhost/empty_db python -m pytest tests
+
+cd frontend && npm run typecheck && npm test                   # components
+BASE=http://127.0.0.1:8000 ADMIN_USERNAME=… ADMIN_PASSWORD=… npm run e2e   # Chrome
+
+python scripts/e2e_test.py https://your-site                   # live smoke test
 ```
 
-Covers 45 assertions: admin login, paper upload (real 154-question DOCX),
-difficulty assignment, answer-key matching, publishing, registration, difficulty
-selection for all three levels, cross-difficulty blocking, answer persistence,
-mark-for-review, duplicate-submission idempotency, deterministic scoring,
-full reports, PDF generation for student and admin, AI usage/budget, config,
-and auth protection of admin routes.
+The first three never touch real data (the browser test uploads and publishes
+papers: use a test instance). Results and known limits: `docs/QA_REPORT.md`.
