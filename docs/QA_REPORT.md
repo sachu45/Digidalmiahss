@@ -17,6 +17,7 @@ database and installed Google Chrome. Nothing was estimated.
 | Exam | Opening an exam after time was up: server error 500 | Submitted and shown |
 | Exam | A lost connection lost answers, and could drop the running exam from the home page | Kept on the phone and re-sent |
 | Exam | 28 px question buttons; no layout for 200+ questions on phones | 44 px or larger, with filters |
+| Hosting | Without a database URL (every Vercel preview) the server crashed at start | Previews run on a throw-away database |
 | Admin | Only the newest paper could be edited | Any paper can be selected |
 
 ## 2. Upload engine
@@ -50,11 +51,12 @@ taps on Upload) are covered by `backend/tests/test_upload.py`.
 
 | Suite | Result |
 |---|---|
-| Backend on PostgreSQL | 127 passed |
-| Backend on SQLite | 123 passed, 4 PostgreSQL-only tests skipped |
+| Backend on PostgreSQL | 130 passed |
+| Backend on SQLite | 126 passed, 4 PostgreSQL-only tests skipped |
 | Frontend components (Vitest) | 21 passed |
 | Type check and production build | passed |
 | Chrome: 11 screen setups — 360×640, 360×740, 375×667, 390×844 (both themes), 412×915, 430×932, 740×360, 820×1180, 1440×900 (both themes) | passed |
+| Same Chrome suite against the Vercel preview deployment | passed |
 | Chrome: complete ACC exam, 250 questions, and COM exam, 220 questions, with offline periods, reload and submission while offline | passed, scores as expected |
 | 60 simultaneous students, 20 answers each without pause | 1,440 requests, 0 errors, 0 lost answers, median 752 ms |
 | Upgrade of a database written by the previous version | all existing rows unchanged |

@@ -24,8 +24,11 @@ def env(name: str, default: str = "") -> str:
 
 # Serverless platforms (Vercel) mount /var/task read-only — use /tmp there.
 _ON_SERVERLESS = bool(env("VERCEL")) or not os.access(str(BASE_DIR), os.W_OK)
-DATA_DIR = Path(env("MCQ_DATA_DIR", ""))
-if not DATA_DIR or str(DATA_DIR) == str(Path("data")):
+# Compare the string, not the Path: Path("") is "." and therefore never empty.
+_data_dir = env("MCQ_DATA_DIR")
+if _data_dir and _data_dir != "data":
+    DATA_DIR = Path(_data_dir)
+else:
     DATA_DIR = Path("/tmp/mcq-data") if _ON_SERVERLESS else BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOAD_DIR = DATA_DIR / "uploads"

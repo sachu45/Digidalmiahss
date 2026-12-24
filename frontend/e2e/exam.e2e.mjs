@@ -9,10 +9,11 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 
 // PART=1/2 and PART=2/2 can run at the same time once the papers are uploaded
-const { BASE = "http://127.0.0.1:8000", ADMIN_USERNAME, ADMIN_PASSWORD, SHOTS, BYPASS, PART, SKIP_UPLOAD } = process.env;
+const { BASE = "http://127.0.0.1:8000", ADMIN_USERNAME, ADMIN_PASSWORD, SHOTS, VERCEL_OIDC_TOKEN, PART, SKIP_UPLOAD } = process.env;
 if (/digidalmia-exam\.vercel\.app/.test(BASE)) throw new Error("Refusing to run against production.");
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-const headers = BYPASS ? { "x-vercel-protection-bypass": BYPASS } : {};
+// lets the test into a protected Vercel preview (see `vercel env run`)
+const headers = VERCEL_OIDC_TOKEN ? { "x-vercel-trusted-oidc-idp-token": VERCEL_OIDC_TOKEN } : {};
 const problems = [];
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
 const t0 = Date.now();
