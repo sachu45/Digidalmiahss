@@ -92,8 +92,8 @@ def _auto_submit_if_expired(db: Session, session: ExamSession) -> bool:
 @router.get("/exam-info")
 def exam_info(response: Response, db: Session = Depends(get_db)):
     """All published papers grouped by the 8 class/subject-language combos."""
-    # a whole class opening the page at once costs one database query
-    response.headers["Cache-Control"] = "public, max-age=0, s-maxage=10"
+    # a whole class waiting on the start page costs one query every 5 seconds
+    response.headers["Cache-Control"] = "public, max-age=0, s-maxage=5"
     # newest first, so the paper described here is the one _published_exam serves
     exams = (
         db.query(Exam).filter(Exam.status == "published").order_by(Exam.published_at.desc(), Exam.id.desc()).all()

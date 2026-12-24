@@ -8,6 +8,8 @@ import { themeFor } from "../../lib/theme";
 import { EXAM_COMBOS } from "../../lib/types";
 import type { ExamInfo, SessionInfo } from "../../lib/types";
 
+const REFRESH_MS = 10_000;
+
 export default function Welcome() {
   const navigate = useNavigate();
   // remembered on this phone only
@@ -24,9 +26,20 @@ export default function Welcome() {
   const [resumable, setResumable] = useState<SessionInfo | null>(null);
 
   useEffect(() => {
-    loadExamInfo()
-      .then(setInfo)
-      .catch((err) => setError(err instanceof Error ? err.message : "Could not load the examinations."));
+    let shown = false;
+    const refresh = () =>
+      loadExamInfo()
+        .then((latest) => {
+          if (!shown) setError("");
+          shown = true;
+          setInfo(latest);
+        })
+        .catch((err) => {
+          if (!shown) setError(err instanceof Error ? err.message : "Could not load the examinations.");
+        });
+    void refresh();
+    // a paper published while students wait here appears by itself
+    const timer = setInterval(() => document.visibilityState === "visible" && void refresh(), REFRESH_MS);
     const token = getSessionToken();
     if (token) {
       api<SessionInfo>(`/public/session/${token}`, { token: null })
@@ -39,6 +52,7 @@ export default function Welcome() {
           if (err instanceof ApiError && err.status === 404) setSessionToken(null);
         });
     }
+    return () => clearInterval(timer);
   }, []);
 
   async function startExam(e: FormEvent) {

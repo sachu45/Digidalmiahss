@@ -53,10 +53,11 @@ taps on Upload) are covered by `backend/tests/test_upload.py`.
 |---|---|
 | Backend on PostgreSQL | 133 passed |
 | Backend on SQLite | 129 passed, 4 PostgreSQL-only tests skipped |
-| Frontend components (Vitest) | 26 passed |
+| Frontend components (Vitest) | 28 passed |
 | Type check and production build | passed |
 | Chrome: 11 screen setups — 360×640, 360×740, 375×667, 390×844 (both themes), 412×915, 430×932, 740×360, 820×1180, 1440×900 (both themes) | passed |
-| Same Chrome suite against the Vercel preview deployment | passed |
+| Same Chrome suite with the frontend served by the Vercel preview and the API by local PostgreSQL (previews have a separate throwaway database per server instance) | passed |
+| API and CDN of the preview, `scripts/e2e_test.py --exam` | passed; second download of a paper came from the CDN |
 | Chrome: complete ACC exam, 250 questions, and COM exam, 220 questions, with offline periods, reload while offline and submission while offline | passed, scores as expected |
 | 60 simultaneous students, 20 answers each without pause | 1,441 requests, 0 errors, 0 lost answers, median 443 ms; the server sent 0.5 MB instead of 6.2 MB with the previous loading method |
 | Upgrade of a database written by the previous version | all existing rows unchanged |

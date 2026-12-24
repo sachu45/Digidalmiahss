@@ -66,5 +66,7 @@ for key, paper in combos.items() if "--exam" in sys.argv else ():
     check("score", (rep["correct"], rep["total_questions"]) == (right, len(qs)), f"{rep['correct']} correct")
     check("pdf report", c.get(url + "/report/pdf").content.startswith(b"%PDF-"))
 
+if "--exam" in sys.argv:
+    check("an exam was taken", bool(done), done or "no published paper found")
 print("\nALL PASSED" if not failed else f"\n{failed} FAILED")
 sys.exit(bool(failed))
