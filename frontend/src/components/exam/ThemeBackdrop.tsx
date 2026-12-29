@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ThemeId } from "../../lib/theme";
+import { backgroundUrl, useBackground } from "../../lib/backgrounds";
 
 /*
  * Decoration for the themed screens: a faint tile for the page and line
@@ -14,21 +15,10 @@ const FIGURES = `<g fill='#12264a' fill-opacity='.09' stroke='none' font-family=
 const CRATE = `<path d='M44 70l12-6 12 6v14l-12 6-12-6zM44 70l12 6 12-6M56 76v14' stroke-opacity='.07'/>`;
 const BARS = `<path d='M100 150v-14M110 150v-24M120 150v-18M130 150v-34' stroke-opacity='.08'/>`;
 
-// ruled ledger with a double margin line, a balanced T-account and figures
-const ACC = tile(
-  `<g stroke-opacity='.05'><path d='M0 20h160M0 52h160M0 84h160M0 116h160M0 148h160'/><path d='M118 0v160M122 0v160' stroke='#b8892e' stroke-opacity='.16'/></g>
-   <g stroke-opacity='.09'><path d='M20 28h44M42 28v20M80 96h30M80 100h30'/></g>${FIGURES}`
-);
-// trade routes between ports, crates, bars and a rising line
-const COM = tile(
-  `<path d='M14 44Q56 6 98 40T150 26' stroke-opacity='.08' stroke-dasharray='3 5'/>
-   <path d='M14 128l18-12 14 8 22-20' stroke='#0f706e' stroke-opacity='.14'/>
-   <g fill='#0f706e' fill-opacity='.14' stroke='none'><circle cx='14' cy='44' r='3'/><circle cx='98' cy='40' r='3'/></g>
-   <circle cx='150' cy='26' r='3' fill='#d97020' fill-opacity='.22' stroke='none'/>${CRATE}${BARS}`
-);
-// both subjects together
+// both subjects together: the start page and the admin console. Accountancy and
+// Commerce use the background pack the student chose (lib/backgrounds.ts).
 const BOTH = tile(`<path d='M20 24h44M42 24v20' stroke-opacity='.09'/>${FIGURES}${CRATE}${BARS}`);
-const TILES: Record<ThemeId, string> = { acc: ACC, com: COM, home: BOTH, admin: BOTH };
+const TILES: Partial<Record<ThemeId, string>> = { home: BOTH, admin: BOTH };
 
 const line = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 type Art = (props: { className?: string }) => ReactNode;
@@ -78,11 +68,20 @@ const corner = "absolute bottom-6 hidden w-36 text-theme-deep opacity-[0.16] min
 /** Wraps a screen in the colours and background of a theme. */
 export default function ThemedPage({ theme, corners = true, children }: { theme: ThemeId; corners?: boolean; children: ReactNode }) {
   const [Left, Right] = ART[theme];
+  const subject = theme === "com" ? "COM" : "ACC";
+  const pack = useBackground(subject);
+  const subjectPack = theme === "acc" || theme === "com";
+  const image = subjectPack ? `url(${backgroundUrl(pack)})` : TILES[theme];
   return (
-    <div data-theme={theme} className="exam-page relative isolate">
+    <div data-theme={theme} data-pack={subjectPack ? pack : undefined} className="exam-page relative isolate">
       <div aria-hidden className="pointer-events-none fixed inset-0 -z-10">
+        {/* soft colour wash from the subject, then the artwork; only the chosen artwork is downloaded */}
+        {subjectPack && <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_15%_0%,rgb(var(--theme-soft))_0%,transparent_55%)]" />}
         {/* headings of the admin pages stand directly on the background */}
-        <div className={`absolute inset-0 ${theme === "admin" ? "opacity-40" : ""}`} style={{ backgroundImage: TILES[theme] }} />
+        <div
+          className={`absolute inset-0 ${theme === "admin" ? "opacity-40" : ""}`}
+          style={subjectPack ? { backgroundImage: image, backgroundSize: "320px 320px" } : { backgroundImage: image }}
+        />
         {corners && (
           <>
             <Left className={`${corner} left-8`} />
