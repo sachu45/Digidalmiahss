@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import ExamTimer from "../../components/exam/ExamTimer";
 import QuestionCard from "../../components/exam/QuestionCard";
 import QuestionPalette from "../../components/exam/QuestionPalette";
+import BackgroundPicker from "../../components/exam/BackgroundPicker";
 import ThemedPage from "../../components/exam/ThemeBackdrop";
 import Sheet from "../../components/Sheet";
 import { AnswerSync, type AnswerResult, type SyncState } from "../../lib/answerSync";
@@ -358,12 +359,15 @@ export default function Exam() {
           <p className="text-sm text-white/90">
             <b className="tabular-nums text-white">{counts.answered}</b> of <span className="tabular-nums">{total}</span> answered
           </p>
-          <button
-            className="flex min-h-[44px] items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-white underline decoration-white/50 underline-offset-4 hover:decoration-white"
-            onClick={() => setOpen("submit")}
-          >
-            <Send size={15} aria-hidden /> Submit exam
-          </button>
+          <div className="flex items-center gap-1">
+            <BackgroundPicker category={theme.id === "com" ? "COM" : "ACC"} />
+            <button
+              className="flex min-h-[44px] items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-white underline decoration-white/50 underline-offset-4 hover:decoration-white"
+              onClick={() => setOpen("submit")}
+            >
+              <Send size={15} aria-hidden /> Submit exam
+            </button>
+          </div>
         </div>
         <div
           className="h-1 bg-white/20"

@@ -1,6 +1,7 @@
 import { GraduationCap, Languages, ShieldCheck, Timer } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import BackgroundPicker from "../../components/exam/BackgroundPicker";
 import ThemedPage, { LoginBanner } from "../../components/exam/ThemeBackdrop";
 import { api, ApiError, getSessionToken, setSessionToken } from "../../lib/api";
 import { loadExamInfo, read, write } from "../../lib/phoneStore";
@@ -107,6 +108,9 @@ export default function Welcome() {
 
       <main className="relative mx-auto -mt-14 w-full max-w-xl px-3 pb-10 sm:-mt-16 sm:px-4">
         <div className="card anim-rise border-0 p-5 shadow-xl sm:p-8">
+          <div className="-mt-2 mb-3 flex justify-end">
+            <BackgroundPicker category={theme === "com" ? "COM" : theme === "acc" ? "ACC" : undefined} tone="light" />
+          </div>
           {resumable && (
             <div className="mb-5 flex items-center justify-between rounded-lg border border-theme/30 bg-theme-soft px-4 py-3">
               <div className="text-sm text-navy">
