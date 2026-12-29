@@ -179,6 +179,39 @@ class StudentReport(Base):
     session: Mapped["ExamSession"] = relationship()
 
 
+class StudentReportBackup(Base):
+    """Copy of student reports taken off the live table once a paper reaches
+    the retention limit (see app/services/retention.py). Stays in the same
+    database. Nothing in the app reads this table yet."""
+
+    __tablename__ = "student_reports_backup"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    original_id: Mapped[int] = mapped_column(Integer, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, index=True)
+    session_id: Mapped[int] = mapped_column(Integer, index=True)
+    student_name: Mapped[str] = mapped_column(String(120))
+    standard: Mapped[str] = mapped_column(String(10), default="")
+    section: Mapped[str] = mapped_column(String(10), default="")
+    class_subject: Mapped[str] = mapped_column(String(30), default="")
+    language: Mapped[str] = mapped_column(String(10), default="english")
+    total_questions: Mapped[int] = mapped_column(Integer, default=0)
+    correct: Mapped[int] = mapped_column(Integer, default=0)
+    incorrect: Mapped[int] = mapped_column(Integer, default=0)
+    unanswered: Mapped[int] = mapped_column(Integer, default=0)
+    key_missing: Mapped[int] = mapped_column(Integer, default=0)
+    total_marks: Mapped[float] = mapped_column(Float, default=0.0)
+    marks_obtained: Mapped[float] = mapped_column(Float, default=0.0)
+    percentage: Mapped[float] = mapped_column(Float, default=0.0)
+    accuracy: Mapped[float] = mapped_column(Float, default=0.0)
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    performance_level: Mapped[str] = mapped_column(String(40), default="")
+    strong_topics: Mapped[list | None] = mapped_column(JSON, default=list)
+    weak_topics: Mapped[list | None] = mapped_column(JSON, default=list)
+    report_created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    backed_up_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class AIUsageLog(Base):
     __tablename__ = "ai_usage_logs"
 

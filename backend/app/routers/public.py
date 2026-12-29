@@ -18,7 +18,7 @@ from ..models import Exam, ExamSession, Question, QuestionOption, StudentAnswer,
 from ..schemas import AnswerIn, AnswersIn, SessionCreateIn, VALID_COMBOS
 from ..config import SECRET_KEY
 from ..db import get_db
-from ..services import scoring
+from ..services import retention, scoring
 from ..services.report_pdf import build_report_pdf
 from ..settings import get_int
 
@@ -85,6 +85,7 @@ def serialize_session(db: Session, session: ExamSession) -> dict:
 def _auto_submit_if_expired(db: Session, session: ExamSession) -> bool:
     if session.status == "active" and session.expires_at and utcnow() >= session.expires_at:
         scoring.evaluate_session(db, session, from_expiry=True)
+        retention.purge_after_submit(db, session.exam_id)
         return True
     return False
 
@@ -457,11 +458,13 @@ def submit(token: str, payload: AnswersIn | None = None, db: Session = Depends(g
         db.flush()
         db.expire(session, ["answers"])
     report = scoring.evaluate_session(db, session, from_expiry=expired)
-    return {
+    result = {
         "status": "submitted",
         "auto_submitted": session.auto_submitted,
         "report_summary": _summary(report),
     }
+    retention.purge_after_submit(db, session.exam_id)  # after the summary: it may remove this report
+    return result
 
 
 def _summary(report) -> dict:
@@ -488,12 +491,17 @@ def _summary(report) -> dict:
     }
 
 
+RETIRED_DETAIL = "This report is no longer kept online: the paper reached its retention limit."
+
+
 @router.get("/session/{token}/report")
 def get_report(token: str, db: Session = Depends(get_db)):
     session = get_session_or_404(db, token)
     if session.status != "submitted":
         raise HTTPException(status_code=400, detail="Examination has not been submitted yet.")
     report = db.query(StudentReport).filter_by(session_id=session.id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail=RETIRED_DETAIL)
     return scoring.serialize_full_report(db, report)
 
 
@@ -503,6 +511,8 @@ def report_pdf(token: str, db: Session = Depends(get_db)):
     if session.status != "submitted":
         raise HTTPException(status_code=400, detail="Examination has not been submitted yet.")
     report = db.query(StudentReport).filter_by(session_id=session.id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail=RETIRED_DETAIL)
     data = scoring.serialize_full_report(db, report)
     pdf = build_report_pdf(data)
     safe_name = "".join(ch for ch in session.student_name if ch.isalnum() or ch in "-_ ").strip() or "student"

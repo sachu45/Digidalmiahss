@@ -1126,6 +1126,8 @@ def student_report(session_id: int, db: Session = Depends(get_db), username: str
     if not session:
         raise HTTPException(status_code=404, detail="Student session not found")
     report = db.query(StudentReport).filter_by(session_id=session_id).first()
+    if not report and session.status == "submitted":
+        raise HTTPException(status_code=404, detail="Report moved to the backup table (paper reached its retention limit).")
     if not report:
         raise HTTPException(status_code=400, detail="Examination not submitted yet — no report available.")
     return scoring.serialize_full_report(db, report)
