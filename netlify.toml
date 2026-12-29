@@ -1,0 +1,9 @@
+[build]
+  command = "cd frontend && npm install && npm run build"
+  publish = "frontend/dist"
+
+# SPA fallback for client routes (/admin/*, /exam, /report …)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

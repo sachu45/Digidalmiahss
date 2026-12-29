@@ -4,9 +4,9 @@ from sqlalchemy.orm import Session
 
 from .models import Setting
 
+# Admin credentials are deliberately absent: they come from ADMIN_USERNAME /
+# ADMIN_PASSWORD, or from the database once changed on the login page.
 DEFAULTS = {
-    "admin_username": "Ravikumar@admin",
-    "admin_password": "Sarrveshravi@2007",
     "duration_default": "30",
     "marks_per_question": "1",
     "ai_enabled": "true",
@@ -69,7 +69,9 @@ def get_bool(db: Session, key: str, fallback: bool = False) -> bool:
 
 
 def seed_defaults(db: Session) -> None:
-    for key, value in DEFAULTS.items():
-        if not db.get(Setting, key):
-            db.add(Setting(key=key, value=value))
-    db.commit()
+    present = {key for (key,) in db.query(Setting.key).all()}
+    missing = {k: v for k, v in DEFAULTS.items() if k not in present}
+    for key, value in missing.items():
+        db.add(Setting(key=key, value=value))
+    if missing:
+        db.commit()

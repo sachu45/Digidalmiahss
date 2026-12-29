@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 VALID_COMBOS = (
@@ -74,6 +76,12 @@ class AnswerIn(BaseModel):
     marked: bool = False
 
 
+class AnswersIn(BaseModel):
+    """Answers collected while the phone was offline, sent in one request."""
+
+    answers: list[AnswerIn] = Field(default_factory=list, max_length=1000)
+
+
 class OptionIn(BaseModel):
     label: str = Field(min_length=1, max_length=2)
     text: str = Field(min_length=0)
@@ -92,6 +100,7 @@ class QuestionUpsertIn(BaseModel):
     display_number: str | None = None
     topic: str = ""
     marks: float = 1.0
+    explanation: str | None = None  # None = leave as it is
     options: list[OptionIn] = Field(min_length=2, max_length=6)
     correct_label: str = Field(min_length=1, max_length=2)
 
@@ -133,6 +142,10 @@ class DifficultyAutoIn(BaseModel):
     mode: str = "manual"
 
 
+class ShuffleIn(BaseModel):
+    mode: Literal["none", "questions", "options", "both"] = "both"
+
+
 class ConfigUpdateIn(BaseModel):
     duration_default: int | None = Field(default=None, ge=1, le=600)
     marks_per_question: float | None = Field(default=None, ge=0.25, le=100)
@@ -152,6 +165,7 @@ class ExamMetaIn(BaseModel):
     duration_minutes: int | None = Field(default=None, ge=1, le=600)
     class_subject: str | None = Field(default=None, max_length=30)
     language: str | None = Field(default=None, max_length=10)
+    shuffle_mode: Literal["none", "questions", "options", "both"] | None = None
 
 
 # ---------- Response models ----------

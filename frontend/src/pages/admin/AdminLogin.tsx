@@ -1,6 +1,7 @@
-import { GraduationCap, Lock, User, UserCog } from "lucide-react";
+import { Lock, Scale, User, UserCog } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import ThemedPage, { LoginBanner } from "../../components/exam/ThemeBackdrop";
 import { api, setAdminToken } from "../../lib/api";
 import Modal from "../../components/Modal";
 
@@ -76,20 +77,18 @@ export default function AdminLogin() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="card w-full max-w-sm p-8">
-        <div className="flex flex-col items-center">
-          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <GraduationCap size={22} />
-          </div>
-          <h1 className="mt-4 text-lg font-bold text-navy">Administrator Login</h1>
-          <p className="mt-1 text-center text-xs text-muted">MCQ Examination Platform — admin console</p>
-        </div>
-        <form onSubmit={submit} className="mt-6">
-          <label className="label text-xs">Username</label>
+    <ThemedPage theme="admin" corners={false}>
+      <LoginBanner theme="admin" icon={<Scale size={28} aria-hidden />} title="Administrator login">
+        Papers, answer keys and results
+      </LoginBanner>
+      <div className="px-3 pb-10">
+      <div className="card anim-rise relative mx-auto -mt-14 w-full max-w-sm border-0 p-6 shadow-xl sm:-mt-16 sm:p-8">
+        <form onSubmit={submit}>
+          <label className="label text-xs" htmlFor="admin-user">Username</label>
           <div className="relative">
             <User size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
+              id="admin-user"
               className="input pl-9"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -97,10 +96,11 @@ export default function AdminLogin() {
               autoFocus
             />
           </div>
-          <label className="label mt-4 text-xs">Password</label>
+          <label className="label mt-4 text-xs" htmlFor="admin-pass">Password</label>
           <div className="relative">
             <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
+              id="admin-pass"
               className="input pl-9"
               type="password"
               value={password}
@@ -109,13 +109,13 @@ export default function AdminLogin() {
             />
           </div>
           {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
-          <button className="btn-primary mt-6 w-full" type="submit" disabled={busy}>
+          <button className="btn-primary mt-6 min-h-[48px] w-full text-base" type="submit" disabled={busy}>
             {busy ? "Signing in…" : "Sign in"}
           </button>
         </form>
 
         <button
-          className="mt-4 flex w-full items-center justify-center gap-1.5 text-xs font-medium text-blue-600 hover:underline"
+          className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 text-sm font-medium text-theme hover:underline"
           onClick={() => {
             setCredOpen(true);
             setCredError("");
@@ -125,7 +125,8 @@ export default function AdminLogin() {
         >
           <UserCog size={13} /> Change admin username / password
         </button>
-        <p className="mt-2 text-center text-xs text-muted">Students do not use this login.</p>
+        <p className="mt-1 text-center text-xs text-muted">Students do not use this login.</p>
+      </div>
       </div>
 
       <Modal open={credOpen} title="Change admin username / password" onClose={() => setCredOpen(false)} width="max-w-sm">
@@ -164,6 +165,6 @@ export default function AdminLogin() {
           </div>
         </div>
       </Modal>
-    </div>
+    </ThemedPage>
   );
 }

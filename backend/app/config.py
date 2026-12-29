@@ -4,16 +4,39 @@ import os
 import secrets
 from pathlib import Path
 
+# Minimal .env loader (KEY=VALUE lines) so runtime URLs like DATABASE_URL can
+# be stored in backend/.env (git-ignored) without extra dependencies.
+_BASE_ENV = Path(__file__).resolve().parent.parent / ".env"
+if _BASE_ENV.exists():
+    for _line in _BASE_ENV.read_text(encoding="utf-8", errors="ignore").splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _, _v = _line.partition("=")
+            os.environ.setdefault(_k.strip(), _v.strip().strip('"'))
+
 BASE_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.environ.get("MCQ_DATA_DIR", BASE_DIR / "data"))
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-UPLOAD_DIR = DATA_DIR / "uploads"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def env(name: str, default: str = "") -> str:
     v = os.environ.get(name)
     return v if v not in (None, "") else default
+
+
+# Serverless platforms (Vercel) mount /var/task read-only — use /tmp there.
+_ON_SERVERLESS = bool(env("VERCEL")) or not os.access(str(BASE_DIR), os.W_OK)
+# Compare the string, not the Path: Path("") is "." and therefore never empty.
+_data_dir = env("MCQ_DATA_DIR")
+if _data_dir and _data_dir != "data":
+    DATA_DIR = Path(_data_dir)
+else:
+    DATA_DIR = Path("/tmp/mcq-data") if _ON_SERVERLESS else BASE_DIR / "data"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR = DATA_DIR / "uploads"
+try:
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    UPLOAD_DIR = Path("/tmp/mcq-uploads")
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
 DATABASE_URL = env("DATABASE_URL", f"sqlite:///{(DATA_DIR / 'exam.db').as_posix()}")
@@ -39,7 +62,9 @@ def _load_or_create_secret() -> str:
 # Admin auth
 SECRET_KEY = env("SECRET_KEY", _load_or_create_secret())
 ADMIN_USERNAME = env("ADMIN_USERNAME", "admin")
-ADMIN_PASSWORD = env("ADMIN_PASSWORD", "admin123")  # change in .env for real use
+# "admin123" exists only for local development; a hosted instance without
+# ADMIN_PASSWORD (and without credentials saved in its database) refuses logins.
+ADMIN_PASSWORD = env("ADMIN_PASSWORD", "" if _ON_SERVERLESS else "admin123")
 ADMIN_TOKEN_TTL_HOURS = int(env("ADMIN_TOKEN_TTL_HOURS", "12") or "12")
 
 # Ollama / AI provider (all AI calls happen server-side only)
@@ -58,7 +83,10 @@ INFRA_COST_PER_1K = float(env("INFRA_COST_PER_1K", "0") or "0")
 
 # Uploads
 MAX_UPLOAD_MB = int(env("MAX_UPLOAD_MB", "20") or "20")
-ALLOWED_PAPER_EXT = {".pdf", ".docx", ".png", ".jpg", ".jpeg", ".txt"}
+if env("VERCEL"):  # Vercel rejects request bodies above 4.5 MB before we see them
+    MAX_UPLOAD_MB = min(MAX_UPLOAD_MB, 4)
+UPLOAD_BATCH_SIZE = max(1, int(env("UPLOAD_BATCH_SIZE", "100") or "100"))  # questions per INSERT
+ALLOWED_PAPER_EXT = {".xlsx", ".csv", ".pdf", ".docx", ".png", ".jpg", ".jpeg", ".txt"}
 ALLOWED_KEY_EXT = {".pdf", ".docx", ".txt", ".csv"}
 
 CORS_ORIGINS = env("CORS_ORIGINS", "*")

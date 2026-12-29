@@ -93,7 +93,7 @@ export default function AIUsage() {
               </div>
               <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100">
                 <div
-                  className={`h-1.5 rounded-full ${pct > 90 ? "bg-red-500" : "bg-blue-600"}`}
+                  className={`h-1.5 rounded-full ${pct > 90 ? "bg-red-500" : "bg-theme"}`}
                   style={{ width: `${pct}%` }}
                 />
               </div>

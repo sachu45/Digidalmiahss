@@ -38,7 +38,10 @@ class Exam(Base):
     class_subject: Mapped[str] = mapped_column(String(30), default="")  # 11th-commerce etc
     language: Mapped[str] = mapped_column(String(10), default="english")  # english | tamil
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | published
+    shuffle_mode: Mapped[str] = mapped_column(String(10), default="none")  # none|questions|options|both
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | published | archived
+    # goes up whenever a question changes: names the copy phones and the CDN keep
+    content_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     paper_filename: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -49,6 +52,12 @@ class Exam(Base):
     answer_keys: Mapped[list["AnswerKeyEntry"]] = relationship(
         back_populates="exam", cascade="all, delete-orphan"
     )
+
+    @property
+    def subject_code(self) -> str:
+        """ACC / COM, from the category stored on the paper. The student
+        interface picks its visual theme from this and nothing else."""
+        return "ACC" if "accountancy" in (self.class_subject or "") else "COM"
 
 
 class Question(Base):
@@ -61,6 +70,7 @@ class Question(Base):
     text: Mapped[str] = mapped_column(Text)
     topic: Mapped[str] = mapped_column(String(160), default="")
     marks: Mapped[float] = mapped_column(Float, default=1.0)
+    explanation: Mapped[str] = mapped_column(Text, default="", server_default="")
     source: Mapped[str] = mapped_column(String(20), default="upload")  # upload | manual
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -112,6 +122,7 @@ class ExamSession(Base):
     language: Mapped[str] = mapped_column(String(10), default="english")
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    question_order: Mapped[list | None] = mapped_column(JSON, nullable=True)  # per-session shuffled ids
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="active")  # active | submitted
     auto_submitted: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -166,6 +177,39 @@ class StudentReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     session: Mapped["ExamSession"] = relationship()
+
+
+class StudentReportBackup(Base):
+    """Copy of student reports taken off the live table once a paper reaches
+    the retention limit (see app/services/retention.py). Stays in the same
+    database. Nothing in the app reads this table yet."""
+
+    __tablename__ = "student_reports_backup"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    original_id: Mapped[int] = mapped_column(Integer, index=True)
+    exam_id: Mapped[int] = mapped_column(Integer, index=True)
+    session_id: Mapped[int] = mapped_column(Integer, index=True)
+    student_name: Mapped[str] = mapped_column(String(120))
+    standard: Mapped[str] = mapped_column(String(10), default="")
+    section: Mapped[str] = mapped_column(String(10), default="")
+    class_subject: Mapped[str] = mapped_column(String(30), default="")
+    language: Mapped[str] = mapped_column(String(10), default="english")
+    total_questions: Mapped[int] = mapped_column(Integer, default=0)
+    correct: Mapped[int] = mapped_column(Integer, default=0)
+    incorrect: Mapped[int] = mapped_column(Integer, default=0)
+    unanswered: Mapped[int] = mapped_column(Integer, default=0)
+    key_missing: Mapped[int] = mapped_column(Integer, default=0)
+    total_marks: Mapped[float] = mapped_column(Float, default=0.0)
+    marks_obtained: Mapped[float] = mapped_column(Float, default=0.0)
+    percentage: Mapped[float] = mapped_column(Float, default=0.0)
+    accuracy: Mapped[float] = mapped_column(Float, default=0.0)
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    performance_level: Mapped[str] = mapped_column(String(40), default="")
+    strong_topics: Mapped[list | None] = mapped_column(JSON, default=list)
+    weak_topics: Mapped[list | None] = mapped_column(JSON, default=list)
+    report_created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    backed_up_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class AIUsageLog(Base):

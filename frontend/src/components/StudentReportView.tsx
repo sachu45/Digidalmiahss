@@ -30,8 +30,8 @@ export default function StudentReportView({ report }: { report: FullReport }) {
           { label: "Incorrect", value: report.incorrect, cls: "text-red-600" },
           { label: "Unanswered", value: report.unanswered + report.key_missing, cls: "text-amber-600" },
           { label: "Total marks", value: report.total_marks },
-          { label: "Marks obtained", value: report.marks_obtained, cls: "text-blue-600" },
-          { label: "Percentage", value: `${report.percentage}%`, cls: "text-blue-600" },
+          { label: "Marks obtained", value: report.marks_obtained, cls: "text-theme" },
+          { label: "Percentage", value: `${report.percentage}%`, cls: "text-theme" },
           { label: "Time taken", value: formatDuration(report.duration_seconds) },
         ].map((s) => (
           <div key={s.label} className="rounded-lg border border-line p-2.5 text-center">
@@ -45,7 +45,7 @@ export default function StudentReportView({ report }: { report: FullReport }) {
       <h3 className="mt-5 text-xs font-semibold uppercase tracking-wide text-muted">Performance insights</h3>
       <div className="mt-2 rounded-xl border border-line p-4">
         <div className="flex flex-wrap gap-2">
-          <span className="badge bg-blue-50 text-blue-700">Overall: {report.performance_level}</span>
+          <span className="badge bg-theme-soft text-theme">Overall: {report.performance_level}</span>
           <span className="badge bg-slate-100 text-muted">Score: {report.percentage}%</span>
           <span className="badge bg-slate-100 text-muted">Accuracy: {report.accuracy}%</span>
           {report.submitted_at && (
@@ -65,7 +65,7 @@ export default function StudentReportView({ report }: { report: FullReport }) {
           />
         </div>
         <p className="mt-3 flex items-start gap-2 rounded-lg bg-slate-50 p-2.5 text-[11px] leading-relaxed text-muted">
-          <Target size={13} className="mt-0.5 shrink-0 text-blue-600" />
+          <Target size={13} className="mt-0.5 shrink-0 text-theme" />
           Scores are computed deterministically against the official answer key; accuracy is measured
           over attempted questions.
         </p>
